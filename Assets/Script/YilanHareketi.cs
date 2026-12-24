@@ -1,0 +1,662 @@
+using System;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+using ChronoSnake.Izgara;
+using ChronoSnake.VeriYapilari;
+
+namespace ChronoSnake.Oyun
+{
+    public enum ParcaRolu
+    {
+        Bas,
+        Govde,
+        Kose,
+        Kuyruk
+    }
+
+    // Bagli listenin her dugumunde tutulan yilan parcasi bilgisi
+    public class YilanParcasi
+    {
+        public Vector2Int Kare;
+        public GameObject Obje;
+        public ParcaRolu Rol;
+        public GameObject KaynakPrefab;
+        public Vector3 IlkPrefabOlcegi;
+        public Vector3 BirimOlcek;
+    }
+
+    public class YilanHareketi : MonoBehaviour
+    {
+        [Header("1. Yilan Prefablari (Inspector'dan surukle)")]
+        public GameObject basPrefab;
+        public GameObject govdePrefab;
+        public GameObject kosePrefab;
+        public GameObject kuyrukPrefab;
+
+        [Header("2. Kodla Cagirma Yollari (Ustteki kutu bossa buradan yukler)")]
+        public string basPrefabYolu = "Assets/Prefabs/YilanBas.prefab";
+        public string govdePrefabYolu = "Assets/Prefabs/YilanGovde.prefab";
+        public string kosePrefabYolu = "Assets/Prefabs/YilanKose.prefab";
+        public string kuyrukPrefabYolu = "Assets/Prefabs/YilanKuyruk.prefab";
+
+        [Header("3. Yedek Spritelar (Prefab kutusu bossa kullanilir)")]
+        public Sprite basSprite;
+        public Sprite govdeSprite;
+        public Sprite koseSprite;
+        public Sprite kuyrukSprite;
+
+        [Header("4. Boyut Ayarlari (1 = bosluksuz tam 1 kare)")]
+        public bool kareyeOtomatikSigdir = true;
+        public float basBoyutu = 1.0f;
+        public float govdeBoyutu = 1.0f;
+        public float koseBoyutu = 1.0f;
+        public float kuyrukBoyutu = 1.0f;
+        // Pozitif deger kuyrugu govdeden disari iter (ornek: 0.1 - 0.25)
+        public float kuyrukOfseti = 0.0f;
+
+        [Header("5. Yon / Aci Duzeltmeleri")]
+        public float basAciDuzeltmesi = 0f;
+        public float govdeAciDuzeltmesi = 0f;
+        // Kose sprite ham hali: Sag+Yukari = 0 | Yukari+Sol = -90 | Sol+Asagi = 180 | Asagi+Sag = 90
+        public float koseAciDuzeltmesi = 0f;
+        public float kuyrukAciDuzeltmesi = 0f;
+        public int sortingOrder = 5;
+
+        [Header("6. Hareket, Portal ve Puan Ayarlari")]
+        public float adimSuresi = 0.16f;
+        public int baslangicUzunlugu = 3;
+        public bool tersYemUzatsin = false;
+        public bool portalEfektiAcik = true;
+        public float portalEfektSuresi = 0.25f;
+        public int normalYemPuani = 10;
+        public int altinYemPuani = 50;
+        public int tersYemPuani = 20;
+
+        [Header("7. Son Care Yedek Renkler (Prefab ve sprite yoksa)")]
+        public Color basRengi = new Color(0.2f, 0.95f, 0.45f);
+        public Color govdeRengi = new Color(0.1f, 0.7f, 0.3f);
+        public Color kuyrukRengi = new Color(0.05f, 0.45f, 0.2f);
+
+        public int Skor => skor;
+        public bool OyunBittiMi => oyunBitti;
+
+        // --- KENDI VERI YAPIMIZ (Cift Yonlu Bagli Liste) ---
+        private YilanGovdeZinciri<YilanParcasi> govde = new YilanGovdeZinciri<YilanParcasi>();
+
+        // --- OYUN DURUMU ---
+        private bool[,] doluMatris;
+        private int genislik;
+        private int yukseklik;
+        private Vector2Int mevcutYon = Vector2Int.right;
+        private Vector2Int siradakiYon = Vector2Int.right;
+        private float zamanSayaci;
+        private float portalEfektSayaci;
+        private int skor;
+        private bool oyunBitti;
+        private Sprite varsayilanSprite;
+
+        // =====================================================================
+        // 1. BASLANGIC VE PREFAB YUKLEME
+        // =====================================================================
+
+        private void Start()
+        {
+            if (IzgaraYoneticisi.Ornek == null)
+            {
+                Debug.LogError("Sahnede IzgaraYoneticisi bulunamadi!");
+                enabled = false;
+                return;
+            }
+
+            PrefablariHazirla();
+
+            genislik = IzgaraYoneticisi.Ornek.genislik;
+            yukseklik = IzgaraYoneticisi.Ornek.yukseklik;
+            doluMatris = new bool[genislik, yukseklik];
+
+            BaslangicYilaniniOlustur();
+
+            if (YemYoneticisi.Ornek != null)
+                YemYoneticisi.Ornek.YeniYemOlustur(doluMatris);
+        }
+
+        [ContextMenu("Prefablari Yoldan Yukle")]
+        public void PrefablariHazirla()
+        {
+            EksikPrefabiYukle(ref basPrefab, basPrefabYolu, "Bas");
+            EksikPrefabiYukle(ref govdePrefab, govdePrefabYolu, "Govde");
+            EksikPrefabiYukle(ref kosePrefab, kosePrefabYolu, "Kose");
+            EksikPrefabiYukle(ref kuyrukPrefab, kuyrukPrefabYolu, "Kuyruk");
+        }
+
+        private void EksikPrefabiYukle(ref GameObject prefabAlani, string yol, string etiket)
+        {
+            if (prefabAlani != null || string.IsNullOrWhiteSpace(yol))
+                return;
+
+            string temizYol = yol.Trim().Replace("\\", "/");
+
+            string resourcesYolu = ResourcesYolunaCevir(temizYol);
+            if (!string.IsNullOrEmpty(resourcesYolu))
+                prefabAlani = Resources.Load<GameObject>(resourcesYolu);
+
+#if UNITY_EDITOR
+            if (prefabAlani == null)
+                prefabAlani = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(temizYol);
+#endif
+
+            if (prefabAlani == null && etiket != "Kose")
+            {
+                Debug.LogWarning(
+                    etiket + " prefab kodla bulunamadi (" + temizYol + "). " +
+                    "Inspector'daki kutuya surukleyebilir veya yol kutusuna gercek dosya adini yazabilirsin.");
+            }
+        }
+
+        private string ResourcesYolunaCevir(string yol)
+        {
+            string sonuc = yol;
+            int idx = sonuc.IndexOf("/Resources/", StringComparison.OrdinalIgnoreCase);
+
+            if (idx >= 0)
+                sonuc = sonuc.Substring(idx + "/Resources/".Length);
+            else if (sonuc.StartsWith("Resources/", StringComparison.OrdinalIgnoreCase))
+                sonuc = sonuc.Substring("Resources/".Length);
+
+            if (sonuc.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                sonuc = sonuc.Substring(0, sonuc.Length - ".prefab".Length);
+
+            return sonuc;
+        }
+
+        // =====================================================================
+        // 2. ANA DONGU VE GIRIS (Yeni Input System)
+        // =====================================================================
+
+        private void Update()
+        {
+            if (oyunBitti)
+            {
+                if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+                    SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                return;
+            }
+
+            YonGirisiniOku();
+
+            if (portalEfektSayaci > 0f)
+            {
+                portalEfektSayaci = Mathf.Max(0f, portalEfektSayaci - Time.deltaTime);
+                GorselOlcekleriYenile();
+            }
+
+            zamanSayaci += Time.deltaTime;
+            while (zamanSayaci >= adimSuresi)
+            {
+                zamanSayaci -= adimSuresi;
+                AdimAt();
+
+                if (oyunBitti)
+                    break;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (varsayilanSprite != null)
+            {
+                Destroy(varsayilanSprite.texture);
+                Destroy(varsayilanSprite);
+            }
+        }
+
+        private void YonGirisiniOku()
+        {
+            Keyboard klavye = Keyboard.current;
+            if (klavye == null) return;
+
+            Vector2Int istenen = Vector2Int.zero;
+
+            if (klavye.wKey.wasPressedThisFrame || klavye.upArrowKey.wasPressedThisFrame)
+                istenen = Vector2Int.up;
+            else if (klavye.sKey.wasPressedThisFrame || klavye.downArrowKey.wasPressedThisFrame)
+                istenen = Vector2Int.down;
+            else if (klavye.aKey.wasPressedThisFrame || klavye.leftArrowKey.wasPressedThisFrame)
+                istenen = Vector2Int.left;
+            else if (klavye.dKey.wasPressedThisFrame || klavye.rightArrowKey.wasPressedThisFrame)
+                istenen = Vector2Int.right;
+
+            if (istenen != Vector2Int.zero && istenen != -mevcutYon)
+                siradakiYon = istenen;
+        }
+
+        // =====================================================================
+        // 3. HAREKET ADIMI VE TERS CEVIRME (DOUBLY LINKED LIST)
+        // =====================================================================
+
+        private void AdimAt()
+        {
+            if (govde.BosMu) return;
+
+            mevcutYon = siradakiYon;
+            Vector2Int yeniBasKare = govde.Bas.Veri.Kare + mevcutYon;
+
+            if (DuvarVeyaSinirDisiMi(yeniBasKare))
+            {
+                OyunuBitir();
+                return;
+            }
+
+            bool yemYendi = YemYoneticisi.Ornek != null && YemYoneticisi.Ornek.YemVarMi(yeniBasKare);
+            YemTipi yenenTip = yemYendi ? YemYoneticisi.Ornek.SonYenenTip : YemTipi.Normal;
+            bool uzasinMi = yemYendi && (yenenTip != YemTipi.TersYem || tersYemUzatsin);
+
+            bool bosalacakKuyrukMu = !uzasinMi && govde.Uzunluk > 1 && yeniBasKare == govde.Kuyruk.Veri.Kare;
+            if (doluMatris[yeniBasKare.x, yeniBasKare.y] && !bosalacakKuyrukMu)
+            {
+                OyunuBitir();
+                return;
+            }
+
+            if (uzasinMi)
+            {
+                YilanParcasi yeniBas = ParcaOlustur(yeniBasKare, ParcaRolu.Bas, "Yilan_Bas");
+                govde.BasaEkle(yeniBas);
+                doluMatris[yeniBasKare.x, yeniBasKare.y] = true;
+            }
+            else
+            {
+                YilanParcasi kuyrukParcasi = govde.KuyruktanSil();
+                doluMatris[kuyrukParcasi.Kare.x, kuyrukParcasi.Kare.y] = false;
+
+                kuyrukParcasi.Kare = yeniBasKare;
+                if (kuyrukParcasi.Obje != null)
+                {
+                    kuyrukParcasi.Obje.transform.position =
+                        IzgaraYoneticisi.Ornek.KareyiDunyaKonumunaCevir(yeniBasKare.x, yeniBasKare.y);
+                }
+
+                govde.BasaEkle(kuyrukParcasi);
+                doluMatris[yeniBasKare.x, yeniBasKare.y] = true;
+            }
+
+            if (yemYendi)
+            {
+                PuaniArtir(yenenTip);
+
+                if (yenenTip == YemTipi.TersYem)
+                    YilaniTersCevir();
+
+                if (YemYoneticisi.Ornek != null)
+                    YemYoneticisi.Ornek.YeniYemOlustur(doluMatris);
+            }
+
+            GorselleriGuncelle();
+        }
+
+        private void YilaniTersCevir()
+        {
+            // YilanGovdeZinciri icindeki O(n) zaman, O(1) bellek yerinde ters cevirme
+            govde.TersCevir();
+
+            if (govde.Uzunluk >= 2)
+            {
+                Vector2Int fark = govde.Bas.Veri.Kare - govde.Bas.Sonraki.Veri.Kare;
+                if (Mathf.Abs(fark.x) + Mathf.Abs(fark.y) == 1)
+                    mevcutYon = fark;
+                else
+                    mevcutYon = -mevcutYon;
+            }
+            else
+            {
+                mevcutYon = -mevcutYon;
+            }
+
+            siradakiYon = mevcutYon;
+
+            if (portalEfektiAcik && portalEfektSuresi > 0f)
+                portalEfektSayaci = portalEfektSuresi;
+
+            Debug.Log("Portal yendi! Yilan ters cevrildi. Yeni yon: " + mevcutYon);
+        }
+
+        // =====================================================================
+        // 4. PREFAB, KOSE DONUS, GORSEL VE OLCEK FONKSIYONLARI
+        // =====================================================================
+
+        private void BaslangicYilaniniOlustur()
+        {
+            if (baslangicUzunlugu < 1) baslangicUzunlugu = 1;
+
+            int merkezX = genislik / 2;
+            int merkezY = yukseklik / 2;
+
+            mevcutYon = Vector2Int.right;
+            siradakiYon = Vector2Int.right;
+
+            for (int i = 0; i < baslangicUzunlugu; i++)
+            {
+                Vector2Int kare = new Vector2Int(merkezX - i, merkezY);
+                if (DuvarVeyaSinirDisiMi(kare))
+                    break;
+
+                ParcaRolu rol = (i == 0) ? ParcaRolu.Bas :
+                                (i == baslangicUzunlugu - 1) ? ParcaRolu.Kuyruk : ParcaRolu.Govde;
+
+                YilanParcasi parca = ParcaOlustur(kare, rol, "Yilan_" + rol + "_" + i);
+                govde.SonaEkle(parca);
+                doluMatris[kare.x, kare.y] = true;
+            }
+
+            if (govde.BosMu)
+                Debug.LogWarning("Baslangic yilani olusturulamadi! Harita merkezinde duvar olabilir.");
+
+            GorselleriGuncelle();
+        }
+
+        private YilanParcasi ParcaOlustur(Vector2Int kare, ParcaRolu rol, string isim)
+        {
+            GameObject prefab = PrefabGetir(rol);
+            Vector3 konum = IzgaraYoneticisi.Ornek.KareyiDunyaKonumunaCevir(kare.x, kare.y);
+            GameObject obje;
+
+            if (prefab != null)
+            {
+                obje = Instantiate(prefab, konum, Quaternion.identity, transform);
+                obje.name = isim;
+            }
+            else
+            {
+                obje = new GameObject(isim);
+                obje.transform.SetParent(transform);
+                obje.transform.position = konum;
+                obje.AddComponent<SpriteRenderer>();
+            }
+
+            YilanParcasi parca = new YilanParcasi
+            {
+                Kare = kare,
+                Obje = obje,
+                Rol = rol,
+                KaynakPrefab = prefab,
+                IlkPrefabOlcegi = obje.transform.localScale,
+                BirimOlcek = obje.transform.localScale
+            };
+
+            ParcaGorunumunuTazele(parca);
+            return parca;
+        }
+
+        private void GorselleriGuncelle()
+        {
+            bool koseGorseliVar = (kosePrefab != null || koseSprite != null);
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
+
+            while (dugum != null)
+            {
+                ParcaRolu hedefRol;
+                float hedefAci;
+                Vector3 hedefKonum = IzgaraYoneticisi.Ornek.KareyiDunyaKonumunaCevir(
+                    dugum.Veri.Kare.x,
+                    dugum.Veri.Kare.y);
+
+                if (dugum == govde.Bas)
+                {
+                    hedefRol = ParcaRolu.Bas;
+                    hedefAci = Mathf.Atan2(mevcutYon.y, mevcutYon.x) * Mathf.Rad2Deg + basAciDuzeltmesi;
+                }
+                else if (dugum == govde.Kuyruk)
+                {
+                    hedefRol = ParcaRolu.Kuyruk;
+                    Vector2Int yon = KomsuYonuGetir(dugum);
+                    hedefAci = Mathf.Atan2(yon.y, yon.x) * Mathf.Rad2Deg + kuyrukAciDuzeltmesi;
+
+                    // yon govdeye bakar; -yon kuyrugu govdeden disari dogru kaydirir
+                    hedefKonum += new Vector3(-yon.x, -yon.y, 0f) * (kuyrukOfseti * IzgaraYoneticisi.Ornek.kareBoyutu);
+                }
+                else
+                {
+                    bool koseMi = KoseKontrol(dugum, out Vector2Int oncekiYonu, out Vector2Int sonrakiYonu);
+                    if (koseMi && koseGorseliVar)
+                    {
+                        hedefRol = ParcaRolu.Kose;
+                        // Iki kolun toplami 45/135/-135/-45 derece verir; -45 ile Sag+Yukari=0 derecedir
+                        Vector2Int toplam = oncekiYonu + sonrakiYonu;
+                        hedefAci = Mathf.Atan2(toplam.y, toplam.x) * Mathf.Rad2Deg - 45f + koseAciDuzeltmesi;
+                    }
+                    else
+                    {
+                        hedefRol = ParcaRolu.Govde;
+                        hedefAci = Mathf.Atan2(oncekiYonu.y, oncekiYonu.x) * Mathf.Rad2Deg + govdeAciDuzeltmesi;
+                    }
+                }
+
+                GameObject hedefPrefab = PrefabGetir(hedefRol);
+
+                if (dugum.Veri.Obje == null || dugum.Veri.KaynakPrefab != hedefPrefab)
+                {
+                    if (dugum.Veri.Obje != null)
+                        Destroy(dugum.Veri.Obje);
+
+                    dugum.Veri = ParcaOlustur(dugum.Veri.Kare, hedefRol, "Yilan_" + hedefRol);
+                }
+                else if (dugum.Veri.Rol != hedefRol)
+                {
+                    dugum.Veri.Rol = hedefRol;
+                    dugum.Veri.Obje.name = "Yilan_" + hedefRol;
+                    ParcaGorunumunuTazele(dugum.Veri);
+                }
+
+                if (dugum.Veri.Obje != null)
+                    dugum.Veri.Obje.transform.position = hedefKonum;
+
+                ParcaOlcekVeAciUygula(dugum.Veri, hedefAci);
+                dugum = dugum.Sonraki;
+            }
+        }
+
+        private bool KoseKontrol(
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum,
+            out Vector2Int oncekiYonu,
+            out Vector2Int sonrakiYonu)
+        {
+            oncekiYonu = mevcutYon;
+            sonrakiYonu = -mevcutYon;
+
+            if (dugum.Onceki == null || dugum.Sonraki == null)
+                return false;
+
+            Vector2Int o = dugum.Onceki.Veri.Kare - dugum.Veri.Kare;
+            Vector2Int s = dugum.Sonraki.Veri.Kare - dugum.Veri.Kare;
+
+            if (Mathf.Abs(o.x) + Mathf.Abs(o.y) != 1 || Mathf.Abs(s.x) + Mathf.Abs(s.y) != 1)
+                return false;
+
+            oncekiYonu = o;
+            sonrakiYonu = s;
+            return o.x != s.x && o.y != s.y;
+        }
+
+        private void ParcaGorunumunuTazele(YilanParcasi parca)
+        {
+            SpriteRenderer sr = parca.Obje.GetComponentInChildren<SpriteRenderer>(true);
+            if (sr != null)
+            {
+                Sprite ozelSprite = SpriteGetir(parca.Rol);
+
+                // Prefab kendi sprite'ina sahipse yedek sprite onu ezmez
+                if ((parca.KaynakPrefab == null || sr.sprite == null) && ozelSprite != null)
+                {
+                    sr.sprite = ozelSprite;
+                    sr.color = Color.white;
+                }
+                else if (sr.sprite == null)
+                {
+                    sr.sprite = VarsayilanSpriteGetir();
+                    sr.color = YedekRenkGetir(parca.Rol);
+                }
+
+                KatmanAyarla(parca.Obje, KatmanGetir(parca.Rol));
+
+                parca.Obje.transform.rotation = Quaternion.identity;
+                parca.Obje.transform.localScale = parca.IlkPrefabOlcegi;
+
+                if (kareyeOtomatikSigdir && sr.sprite != null)
+                {
+                    float enBuyukKenar = Mathf.Max(sr.bounds.size.x, sr.bounds.size.y);
+                    if (enBuyukKenar > 0.0001f)
+                    {
+                        float carpan = IzgaraYoneticisi.Ornek.kareBoyutu / enBuyukKenar;
+                        parca.BirimOlcek = new Vector3(
+                            parca.IlkPrefabOlcegi.x * carpan,
+                            parca.IlkPrefabOlcegi.y * carpan,
+                            parca.IlkPrefabOlcegi.z);
+                    }
+                }
+                else
+                {
+                    parca.BirimOlcek = parca.IlkPrefabOlcegi;
+                }
+            }
+        }
+
+        private void ParcaOlcekVeAciUygula(YilanParcasi parca, float aci)
+        {
+            if (parca.Obje == null) return;
+
+            float oran = BoyutOraniGetir(parca.Rol) * PortalEfektCarpani();
+            parca.Obje.transform.localScale = new Vector3(
+                parca.BirimOlcek.x * oran,
+                parca.BirimOlcek.y * oran,
+                parca.BirimOlcek.z);
+
+            parca.Obje.transform.rotation = Quaternion.Euler(0f, 0f, aci);
+        }
+
+        private void GorselOlcekleriYenile()
+        {
+            float efekt = PortalEfektCarpani();
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
+
+            while (dugum != null)
+            {
+                if (dugum.Veri.Obje != null)
+                {
+                    float oran = BoyutOraniGetir(dugum.Veri.Rol) * efekt;
+                    dugum.Veri.Obje.transform.localScale = new Vector3(
+                        dugum.Veri.BirimOlcek.x * oran,
+                        dugum.Veri.BirimOlcek.y * oran,
+                        dugum.Veri.BirimOlcek.z);
+                }
+                dugum = dugum.Sonraki;
+            }
+        }
+
+        private float PortalEfektCarpani()
+        {
+            if (!portalEfektiAcik || portalEfektSuresi <= 0f || portalEfektSayaci <= 0f)
+                return 1f;
+
+            float ilerleme = 1f - (portalEfektSayaci / portalEfektSuresi);
+            return 1f + Mathf.Sin(ilerleme * Mathf.PI) * 0.22f;
+        }
+
+        private void KatmanAyarla(GameObject obje, int hedefKatman)
+        {
+            SpriteRenderer[] tumSr = obje.GetComponentsInChildren<SpriteRenderer>(true);
+            if (tumSr.Length == 0) return;
+
+            int enKucuk = tumSr[0].sortingOrder;
+            for (int i = 1; i < tumSr.Length; i++)
+            {
+                if (tumSr[i].sortingOrder < enKucuk)
+                    enKucuk = tumSr[i].sortingOrder;
+            }
+
+            int fark = hedefKatman - enKucuk;
+            for (int i = 0; i < tumSr.Length; i++)
+                tumSr[i].sortingOrder += fark;
+        }
+
+        private Vector2Int KomsuYonuGetir(YilanGovdeZinciri<YilanParcasi>.Bogum dugum)
+        {
+            if (dugum.Onceki != null)
+            {
+                Vector2Int fark = dugum.Onceki.Veri.Kare - dugum.Veri.Kare;
+                if (Mathf.Abs(fark.x) + Mathf.Abs(fark.y) == 1)
+                    return fark;
+            }
+            return mevcutYon;
+        }
+
+        private Sprite VarsayilanSpriteGetir()
+        {
+            if (varsayilanSprite == null)
+            {
+                Texture2D doku = new Texture2D(1, 1);
+                doku.SetPixel(0, 0, Color.white);
+                doku.Apply();
+                varsayilanSprite = Sprite.Create(doku, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
+            }
+            return varsayilanSprite;
+        }
+
+        private GameObject PrefabGetir(ParcaRolu rol)
+        {
+            if (rol == ParcaRolu.Bas) return basPrefab;
+            if (rol == ParcaRolu.Kose) return kosePrefab;
+            if (rol == ParcaRolu.Kuyruk) return kuyrukPrefab;
+            return govdePrefab;
+        }
+
+        private Sprite SpriteGetir(ParcaRolu rol)
+        {
+            if (rol == ParcaRolu.Bas) return basSprite;
+            if (rol == ParcaRolu.Kose) return koseSprite;
+            if (rol == ParcaRolu.Kuyruk) return kuyrukSprite;
+            return govdeSprite;
+        }
+
+        private float BoyutOraniGetir(ParcaRolu rol)
+        {
+            if (rol == ParcaRolu.Bas) return basBoyutu;
+            if (rol == ParcaRolu.Kose) return koseBoyutu;
+            if (rol == ParcaRolu.Kuyruk) return kuyrukBoyutu;
+            return govdeBoyutu;
+        }
+
+        private int KatmanGetir(ParcaRolu rol)
+        {
+            return (rol == ParcaRolu.Bas) ? sortingOrder + 1 : sortingOrder;
+        }
+
+        private Color YedekRenkGetir(ParcaRolu rol)
+        {
+            if (rol == ParcaRolu.Bas) return basRengi;
+            if (rol == ParcaRolu.Kuyruk) return kuyrukRengi;
+            return govdeRengi;
+        }
+
+        private bool DuvarVeyaSinirDisiMi(Vector2Int kare)
+        {
+            if (kare.x < 0 || kare.x >= genislik || kare.y < 0 || kare.y >= yukseklik)
+                return true;
+
+            return IzgaraYoneticisi.Ornek.KareyiGetir(kare.x, kare.y) == KareTipi.Duvar;
+        }
+
+        private void PuaniArtir(YemTipi tip)
+        {
+            if (tip == YemTipi.AltinYem) skor += altinYemPuani;
+            else if (tip == YemTipi.TersYem) skor += tersYemPuani;
+            else skor += normalYemPuani;
+        }
+
+        private void OyunuBitir()
+        {
+            oyunBitti = true;
+            Debug.Log("Oyun bitti! Skor: " + skor + " | Tekrar baslamak icin Space'e bas.");
+        }
+    }
+}
