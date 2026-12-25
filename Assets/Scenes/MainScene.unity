@@ -587,7 +587,7 @@ SpriteRenderer:
   m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 0
   m_SortingLayer: 0
-  m_SortingOrder: 0
+  m_SortingOrder: -32768
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: c8943c3fbba38a34c9724c635b9cca71, type: 3}
   m_Color: {r: 0.745283, g: 0.745283, b: 0.745283, a: 1}
@@ -615,6 +615,59 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1574728554
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1574728555}
+  - component: {fileID: 1574728556}
+  m_Layer: 0
+  m_Name: "aray\xFCzy\xF6neticisi"
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1574728555
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1574728554}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -34.8, y: -0.05, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1574728556
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1574728554}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9f94b432d364bce4fa005043596776b7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ChronoSnake.Oyun.ArayuzYoneticisi
+  yilan: {fileID: 0}
+  oyunIciSkorGoster: 1
+  normalSkorRengi: {r: 1, g: 1, b: 1, a: 1}
+  hizliSkorRengi: {r: 0.45, g: 0.95, b: 1, a: 1}
+  rekorRengi: {r: 1, g: 0.85, b: 0.25, a: 1}
+  panelArkaPlanRengi: {r: 0, g: 0, b: 0, a: 0}
+  yatayKonum: 0.059
+  dikeyKonum: 0.054
+  yaziBoyutu: 22
 --- !u!1 &1943773185
 GameObject:
   m_ObjectHideFlags: 0
@@ -825,7 +878,8 @@ SceneRoots:
   - {fileID: 619394802}
   - {fileID: 2080478664}
   - {fileID: 1943773186}
-  - {fileID: 1178660369}
   - {fileID: 1139089864807132040}
   - {fileID: 1108601020}
   - {fileID: 289176433}
+  - {fileID: 1574728555}
+  - {fileID: 1178660369}

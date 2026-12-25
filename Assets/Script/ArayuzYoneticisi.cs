@@ -5,21 +5,26 @@ namespace ChronoSnake.Oyun
     public class ArayuzYoneticisi : MonoBehaviour
     {
         [Header("Baglanti (Bos birakirsan sahnede otomatik bulur)")]
-        public YilanHareketi yilan;
+        [SerializeField] private YilanHareketi yilan;
 
         [Header("Oyun Ici Skor Ayarlari")]
-        public bool oyunIciSkorGoster = true;
-        public Color normalSkorRengi = Color.white;
-        public Color hizliSkorRengi = new Color(0.45f, 0.95f, 1f);
-        public Color rekorRengi = new Color(1f, 0.85f, 0.25f);
-        public Color panelArkaPlanRengi = new Color(0f, 0f, 0f, 0.55f);
+        [SerializeField] private bool oyunIciSkorGoster = true;
+        [SerializeField] private Color normalSkorRengi = Color.white;
+        [SerializeField] private Color hizliSkorRengi = new Color(0.45f, 0.95f, 1f);
+        [SerializeField] private Color rekorRengi = new Color(1f, 0.85f, 0.25f);
+        [SerializeField] private Color panelArkaPlanRengi = new Color(0f, 0f, 0f, 0.55f);
 
-        private void Awake()
+        [Header("Konum ve Boyut (Inspector'dan kaydir)")]
+        [SerializeField, Range(0f, 1f)] private float yatayKonum = 0.02f; // 0 = sol, 1 = sag
+        [SerializeField, Range(0f, 1f)] private float dikeyKonum = 0.02f; // 0 = ust, 1 = alt
+        [SerializeField, Range(12, 60)] private int yaziBoyutu = 22;
+
+        private void Start()
         {
             if (yilan == null)
             {
 #if UNITY_2023_1_OR_NEWER
-                yilan = FindFirstObjectByType<YilanHareketi>();
+                yilan = FindAnyObjectByType<YilanHareketi>();
 #else
                 yilan = FindObjectOfType<YilanHareketi>();
 #endif
@@ -46,13 +51,10 @@ namespace ChronoSnake.Oyun
             int gosterilenRekor = Mathf.Max(yilan.EnYuksekSkor, skor);
             float hizKalan = yilan.HizKalanSure;
 
-            float padX = Mathf.Max(14f, Screen.width * 0.02f);
-            float padY = Mathf.Max(12f, Screen.height * 0.02f);
-
             GUIStyle hudStili = new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.MiddleLeft,
-                fontSize = Mathf.Max(16, Mathf.RoundToInt(Screen.height * 0.028f)),
+                fontSize = yaziBoyutu,
                 fontStyle = FontStyle.Bold
             };
 
@@ -68,15 +70,18 @@ namespace ChronoSnake.Oyun
             float kutuGenislik = yaziGenislik + 24f;
             float kutuYukseklik = satirYukseklik * 2f + 12f;
 
+            float kutuX = Mathf.Max(0f, Screen.width - kutuGenislik) * yatayKonum;
+            float kutuY = Mathf.Max(0f, Screen.height - kutuYukseklik) * dikeyKonum;
+
             GUI.color = panelArkaPlanRengi;
-            GUI.DrawTexture(new Rect(padX - 10f, padY - 6f, kutuGenislik, kutuYukseklik), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(kutuX, kutuY, kutuGenislik, kutuYukseklik), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
             hudStili.normal.textColor = hizKalan > 0f ? hizliSkorRengi : normalSkorRengi;
-            GUI.Label(new Rect(padX, padY, yaziGenislik + 6f, satirYukseklik), skorYazisi, hudStili);
+            GUI.Label(new Rect(kutuX + 12f, kutuY + 6f, yaziGenislik + 6f, satirYukseklik), skorYazisi, hudStili);
 
             hudStili.normal.textColor = rekorRengi;
-            GUI.Label(new Rect(padX, padY + satirYukseklik, yaziGenislik + 6f, satirYukseklik), rekorYazisi, hudStili);
+            GUI.Label(new Rect(kutuX + 12f, kutuY + 6f + satirYukseklik, yaziGenislik + 6f, satirYukseklik), rekorYazisi, hudStili);
         }
 
         private void OyunBittiPaneliCiz()
