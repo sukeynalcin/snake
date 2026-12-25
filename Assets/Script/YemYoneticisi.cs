@@ -8,17 +8,20 @@ namespace ChronoSnake.Oyun
     {
         Normal,
         TersYem,
-        AltinYem
+        AltinYem,
+        HizYem
     }
 
     // Haritada duran bir yemin tum bilgileri
     public struct AktifYem
     {
-        public int Id;              // Her yemin kendi kimlik numarasi
-        public bool VarMi;          // Bu yuvada su an yem var mi?
-        public Vector2Int Kare;     // Hangi karede duruyor?
-        public YemTipi Tip;         // Normal mi, Altin mi, Ters mi?
-        public GameObject Obje;     // Sahnedeki gorseli
+        public int Id;                   // Her yemin kendi kimlik numarasi
+        public bool VarMi;               // Bu yuvada su an yem var mi?
+        public Vector2Int Kare;          // Hangi karede duruyor?
+        public YemTipi Tip;              // Normal, Ters, Altin veya Hiz
+        public GameObject Obje;          // Sahnedeki gorseli
+        public SpriteRenderer[] Sprites; // Yanip sonme uyarisi icin referanslar
+        public float BitisZamani;        // 0 ise suresiz; > 0 ise kaybolacagi Time.time degeri
     }
 
     // Min-Heap'e koyacagimiz kucuk not: "Hangi yuvadaki hangi yem?"
@@ -35,21 +38,38 @@ namespace ChronoSnake.Oyun
         // YilanHareketi az once yenilen yemin tipini buradan okuyacak
         public YemTipi SonYenenTip { get; private set; }
 
-        [Header("Yem Prefablari")]
+        [Header("1. Yem Prefablari")]
         public GameObject normalYemPrefab;
         public GameObject tersYemPrefab;
         public GameObject altinYemPrefab;
+        public GameObject hizYemPrefab;
 
-        [Header("Yem Boyutlari (1 = tam 1 izgara karesi)")]
+        [Header("2. Yem Boyutlari (1 = tam 1 izgara karesi)")]
         public float normalYemBoyutu = 0.85f;
         public float altinYemBoyutu = 0.85f;
         public float tersYemBoyutu = 0.85f;
+        public float hizYemBoyutu = 0.85f;
 
-        [Header("Ayarlar")]
-        public int ayniAndaYemSayisi = 2;
+        [Header("3. Yuva ve Sinir Ayarlari")]
+        public bool normalYemHepOlsun = true; // Acikken sabitNormalYemSayisi kadar yuva hep kirmizi kalp olur
+        public int sabitNormalYemSayisi = 2;  // Sabit kirmizi kalp sayisi
+        public int bonusYuvaSayisi = 1;       // En az kac bonus yuva (Altin/Portal/Hiz) acik tutulsun
+        public int ayniAndaYemSayisi = 3;     // Toplam aktif yem sayisi (dusuk kalirsa Awake otomatik yukseltir)
+        public int kenarBoslugu = 1;          // 1 = en dis 1 karelik cerceve seridinde yem cikmaz
         public int kuyrukBoyutu = 3;
-        public float altinYemSuresi = 7f;
         public int sortingOrder = 2;
+
+        [Header("4. Sureli Yem Ayarlari (0 = suresiz)")]
+        public float altinYemSuresi = 7f;
+        public float hizYemSuresi = 7f;
+        public float tersYemSuresi = 0f;
+        public float bitmedenUyariSuresi = 2f; // Son kac saniyede yanip sonsun
+
+        [Header("5. Bonus Yem Cikma Agirliklari")]
+        public int altinYemAgirligi = 40;
+        public int tersYemAgirligi = 30;
+        public int hizYemAgirligi = 30;
+        public int normalYemAgirligi = 50;    // Sadece normalYemHepOlsun kapaliyken kullanilir
 
         // --- KENDI VERI YAPILARIMIZ ---
         private YemKuyrugu<YemTipi> yemKuyrugu;           // Siradaki yemler (Ring Queue)
@@ -71,11 +91,25 @@ namespace ChronoSnake.Oyun
             }
             Ornek = this;
 
-            if (ayniAndaYemSayisi < 1) ayniAndaYemSayisi = 1;
+            if (sabitNormalYemSayisi < 0) sabitNormalYemSayisi = 0;
+            if (bonusYuvaSayisi < 0) bonusYuvaSayisi = 0;
+            if (kuyrukBoyutu < 1) kuyrukBoyutu = 1;
+            if (kenarBoslugu < 0) kenarBoslugu = 0;
+
+            // Inspector'da eski deger (orn. 2) kalmissa bonus yemlerin kaybolmamasi icin otomatik duzelt
+            int minimumYuva = normalYemHepOlsun
+                ? Mathf.Max(1, sabitNormalYemSayisi + bonusYuvaSayisi)
+                : 1;
+
+            if (ayniAndaYemSayisi < minimumYuva)
+            {
+                ayniAndaYemSayisi = minimumYuva;
+                Debug.Log("YemYoneticisi: Bonus yemlere yer acmak icin ayniAndaYemSayisi otomatik olarak " + ayniAndaYemSayisi + " yapildi.");
+            }
 
             yemYuvalari = new AktifYem[ayniAndaYemSayisi];
-            yemKuyrugu = new YemKuyrugu<YemTipi>(8);
-            sureliYigin = new SureliYemYigini<SureliKayit>(8);
+            yemKuyrugu = new YemKuyrugu<YemTipi>(Mathf.Max(8, kuyrukBoyutu + 2));
+            sureliYigin = new SureliYemYigini<SureliKayit>(Mathf.Max(64, ayniAndaYemSayisi * 16));
 
             KuyruguDoldur();
         }
@@ -83,42 +117,41 @@ namespace ChronoSnake.Oyun
         private void Update()
         {
             SuresiBitenleriKontrolEt();
+            SureliYemleriYanipSondur();
         }
 
         // =====================================================================
         // 1. DISARIDAN CAGRILAN ANA FONKSIYONLAR (YilanHareketi bunlari cagirir)
         // =====================================================================
 
-        // Yilanin basi bu kareye girdiginde orada yem var mi?
         public bool YemVarMi(Vector2Int kare)
         {
+            if (yemYuvalari == null) return false;
+
             for (int i = 0; i < yemYuvalari.Length; i++)
             {
                 if (yemYuvalari[i].VarMi && yemYuvalari[i].Kare == kare)
                 {
-                    yenenYuva = i;                      // Hangi yuvadaki yem yendi, not al
-                    SonYenenTip = yemYuvalari[i].Tip;   // Hangi tip yem yendi, not al
+                    yenenYuva = i;
+                    SonYenenTip = yemYuvalari[i].Tip;
                     return true;
                 }
             }
             return false;
         }
 
-        // Yenen yemi siler ve bos kalan tum yuvalara yeni yem koyar
         public void YeniYemOlustur(bool[,] doluMatris)
         {
-            if (IzgaraYoneticisi.Ornek == null) return;
+            if (IzgaraYoneticisi.Ornek == null || yemYuvalari == null) return;
 
             yilanMatrisi = doluMatris;
 
-            // 1) Az once yenen yemi temizle
-            if (yenenYuva != -1)
+            if (yenenYuva != -1 && yenenYuva < yemYuvalari.Length)
             {
                 YuvayiTemizle(yenenYuva);
                 yenenYuva = -1;
             }
 
-            // 2) Bos olan her yuvaya (ornek: yuva 0 ve yuva 1) yeni yem koy
             for (int i = 0; i < yemYuvalari.Length; i++)
             {
                 if (!yemYuvalari[i].VarMi)
@@ -127,23 +160,49 @@ namespace ChronoSnake.Oyun
         }
 
         // =====================================================================
-        // 2. MIN-HEAP (SURELI YEM TAKIBI)
+        // 2. MIN-HEAP (SURELI YEM TAKIBI) VE UYARI EFEKTI
         // =====================================================================
 
         private void SuresiBitenleriKontrolEt()
         {
-            // Sadece en tepedeki (suresi en erken bitecek) yeme bak -> O(1)
+            if (sureliYigin == null || yemYuvalari == null) return;
+
             while (!sureliYigin.BosMu && sureliYigin.EnKucugeBak().Oncelik <= Time.time)
             {
-                // Suresi dolani yigindan cikar -> O(log n)
                 YiginElemani<SureliKayit> biten = sureliYigin.EnKucuguCikar();
                 int yuva = biten.Veri.Yuva;
 
-                // Eger oyuncu bu yemi daha once yemediyse (hala ayni Id duruyorsa) sil ve yenisini koy
-                if (yemYuvalari[yuva].VarMi && yemYuvalari[yuva].Id == biten.Veri.YemId)
+                if (yuva >= 0 && yuva < yemYuvalari.Length &&
+                    yemYuvalari[yuva].VarMi && yemYuvalari[yuva].Id == biten.Veri.YemId)
                 {
                     YuvayiTemizle(yuva);
                     YuvayaYeniYemKoy(yuva);
+                }
+            }
+        }
+
+        private void SureliYemleriYanipSondur()
+        {
+            if (bitmedenUyariSuresi <= 0f || yemYuvalari == null) return;
+
+            for (int i = 0; i < yemYuvalari.Length; i++)
+            {
+                if (!yemYuvalari[i].VarMi || yemYuvalari[i].BitisZamani <= 0f) continue;
+                SpriteRenderer[] sprites = yemYuvalari[i].Sprites;
+                if (sprites == null) continue;
+
+                float kalan = yemYuvalari[i].BitisZamani - Time.time;
+                if (kalan <= bitmedenUyariSuresi)
+                {
+                    float hiz = kalan < 0.75f ? 22f : 12f;
+                    float alfa = Mathf.Lerp(0.3f, 1f, 0.5f + 0.5f * Mathf.Sin(Time.time * hiz));
+                    for (int s = 0; s < sprites.Length; s++)
+                    {
+                        if (sprites[s] == null) continue;
+                        Color c = sprites[s].color;
+                        c.a = alfa;
+                        sprites[s].color = c;
+                    }
                 }
             }
         }
@@ -154,33 +213,40 @@ namespace ChronoSnake.Oyun
 
         private void YuvayaYeniYemKoy(int yuva)
         {
-            // 1) Haritada bos bir kare bul
             if (!RastgeleBosKareBul(out Vector2Int secilenKare))
                 return;
 
-            // 2) Kuyruktan siradaki yem tipini cek -> O(1)
-            KuyruguDoldur();
-            YemTipi tip = yemKuyrugu.Cikar();
-            KuyruguDoldur();
+            YemTipi tip;
+            if (normalYemHepOlsun && yuva < sabitNormalYemSayisi)
+            {
+                tip = YemTipi.Normal;
+            }
+            else
+            {
+                KuyruguDoldur();
+                tip = yemKuyrugu.Cikar();
+                KuyruguDoldur();
+            }
 
-            // 3) Sahneye gorselini koy (kendi boyut ayarina gore olcekler)
-            GameObject obje = GorselOlustur(tip, secilenKare, yuva);
+            GameObject obje = GorselOlustur(tip, secilenKare, yuva, out SpriteRenderer[] sprites);
             int yeniId = sayacId++;
 
-            // 4) Yuvaya kaydet
+            float sure = SureGetir(tip);
+            float bitisZamani = sure > 0f ? Time.time + sure : 0f;
+
             yemYuvalari[yuva] = new AktifYem
             {
                 Id = yeniId,
                 VarMi = true,
                 Kare = secilenKare,
                 Tip = tip,
-                Obje = obje
+                Obje = obje,
+                Sprites = sprites,
+                BitisZamani = bitisZamani
             };
 
-            // 5) Altin yem ise bitis zamanini Min-Heap'e ekle -> O(log n)
-            if (tip == YemTipi.AltinYem)
+            if (bitisZamani > 0f)
             {
-                float bitisZamani = Time.time + altinYemSuresi;
                 SureliKayit kayit = new SureliKayit { Yuva = yuva, YemId = yeniId };
                 sureliYigin.Ekle(kayit, bitisZamani);
             }
@@ -193,23 +259,39 @@ namespace ChronoSnake.Oyun
 
             yemYuvalari[yuva].VarMi = false;
             yemYuvalari[yuva].Obje = null;
+            yemYuvalari[yuva].Sprites = null;
+            yemYuvalari[yuva].BitisZamani = 0f;
         }
 
         // =====================================================================
-        // 4. KUCUK YARDIMCI FONKSIYONLAR
+        // 4. YARDIMCI FONKSIYONLAR
         // =====================================================================
 
         private void KuyruguDoldur()
         {
             while (yemKuyrugu.Sayi < kuyrukBoyutu)
             {
-                int zar = Random.Range(0, 100);
+                int altin = altinYemPrefab != null ? Mathf.Max(0, altinYemAgirligi) : 0;
+                int ters = tersYemPrefab != null ? Mathf.Max(0, tersYemAgirligi) : 0;
+                int hiz = hizYemPrefab != null ? Mathf.Max(0, hizYemAgirligi) : 0;
+                int normal = (normalYemHepOlsun && sabitNormalYemSayisi > 0)
+                    ? 0
+                    : Mathf.Max(0, normalYemAgirligi);
 
-                // Prefablari bagliysa %20 Ters, %30 Altin, %50 Normal yem siraya girer
-                if (tersYemPrefab != null && zar < 20)
-                    yemKuyrugu.Ekle(YemTipi.TersYem);
-                else if (altinYemPrefab != null && zar >= 20 && zar < 50)
+                int toplam = altin + ters + hiz + normal;
+                if (toplam == 0)
+                {
+                    yemKuyrugu.Ekle(YemTipi.Normal);
+                    continue;
+                }
+
+                int zar = Random.Range(0, toplam);
+                if (zar < altin)
                     yemKuyrugu.Ekle(YemTipi.AltinYem);
+                else if (zar < altin + ters)
+                    yemKuyrugu.Ekle(YemTipi.TersYem);
+                else if (zar < altin + ters + hiz)
+                    yemKuyrugu.Ekle(YemTipi.HizYem);
                 else
                     yemKuyrugu.Ekle(YemTipi.Normal);
             }
@@ -223,11 +305,24 @@ namespace ChronoSnake.Oyun
             if (bosKareler == null || bosKareler.Length != genislik * yukseklik)
                 bosKareler = new Vector2Int[genislik * yukseklik];
 
+            int minX = kenarBoslugu;
+            int maxX = genislik - kenarBoslugu;
+            int minY = kenarBoslugu;
+            int maxY = yukseklik - kenarBoslugu;
+
+            if (minX >= maxX || minY >= maxY)
+            {
+                minX = 0;
+                maxX = genislik;
+                minY = 0;
+                maxY = yukseklik;
+            }
+
             int bosSayisi = 0;
 
-            for (int x = 0; x < genislik; x++)
+            for (int x = minX; x < maxX; x++)
             {
-                for (int y = 0; y < yukseklik; y++)
+                for (int y = minY; y < maxY; y++)
                 {
                     if (IzgaraYoneticisi.Ornek.KareyiGetir(x, y) == KareTipi.Duvar) continue;
                     if (yilanMatrisi != null && yilanMatrisi[x, y]) continue;
@@ -250,8 +345,9 @@ namespace ChronoSnake.Oyun
             return true;
         }
 
-        private GameObject GorselOlustur(YemTipi tip, Vector2Int kare, int yuva)
+        private GameObject GorselOlustur(YemTipi tip, Vector2Int kare, int yuva, out SpriteRenderer[] sprites)
         {
+            sprites = null;
             GameObject prefab = PrefabGetir(tip);
             if (prefab == null) return null;
 
@@ -259,7 +355,6 @@ namespace ChronoSnake.Oyun
             GameObject obje = Instantiate(prefab, konum, Quaternion.identity, transform);
             obje.name = "Yem_" + tip + "_" + yuva;
 
-            // Bu yem tipine ozel boyut oranini alip izgara karesine gore olcekle
             float boyutOrani = BoyutOraniGetir(tip);
             SpriteRenderer ilkSr = obje.GetComponentInChildren<SpriteRenderer>(true);
             if (ilkSr != null && ilkSr.sprite != null)
@@ -275,8 +370,9 @@ namespace ChronoSnake.Oyun
                 }
             }
 
-            foreach (var sr in obje.GetComponentsInChildren<SpriteRenderer>(true))
-                sr.sortingOrder = sortingOrder;
+            sprites = obje.GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < sprites.Length; i++)
+                sprites[i].sortingOrder = sortingOrder;
 
             return obje;
         }
@@ -291,10 +387,19 @@ namespace ChronoSnake.Oyun
             return false;
         }
 
+        private float SureGetir(YemTipi tip)
+        {
+            if (tip == YemTipi.AltinYem) return Mathf.Max(0f, altinYemSuresi);
+            if (tip == YemTipi.HizYem) return Mathf.Max(0f, hizYemSuresi);
+            if (tip == YemTipi.TersYem) return Mathf.Max(0f, tersYemSuresi);
+            return 0f;
+        }
+
         private GameObject PrefabGetir(YemTipi tip)
         {
             if (tip == YemTipi.TersYem && tersYemPrefab != null) return tersYemPrefab;
             if (tip == YemTipi.AltinYem && altinYemPrefab != null) return altinYemPrefab;
+            if (tip == YemTipi.HizYem && hizYemPrefab != null) return hizYemPrefab;
             return normalYemPrefab;
         }
 
@@ -302,6 +407,7 @@ namespace ChronoSnake.Oyun
         {
             if (tip == YemTipi.TersYem) return tersYemBoyutu;
             if (tip == YemTipi.AltinYem) return altinYemBoyutu;
+            if (tip == YemTipi.HizYem) return hizYemBoyutu;
             return normalYemBoyutu;
         }
     }

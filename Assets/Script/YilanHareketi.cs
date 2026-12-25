@@ -24,6 +24,7 @@ namespace ChronoSnake.Oyun
         public GameObject KaynakPrefab;
         public Vector3 IlkPrefabOlcegi;
         public Vector3 BirimOlcek;
+        public Color[] OrijinalRenkler;
     }
 
     public class YilanHareketi : MonoBehaviour
@@ -67,11 +68,18 @@ namespace ChronoSnake.Oyun
         public float adimSuresi = 0.16f;
         public int baslangicUzunlugu = 3;
         public bool tersYemUzatsin = false;
+        public int cerceveKalinligi = 1; // 1 = en dis 1 karelik cerceve seridine degince olur (0 = sadece harita disi)
+        public bool kuyrukUcuOldursun = false; // Isaretlersen uzunluk 4 iken kendi kuyruguna degince de olur
         public bool portalEfektiAcik = true;
         public float portalEfektSuresi = 0.25f;
         public int normalYemPuani = 10;
         public int altinYemPuani = 50;
         public int tersYemPuani = 20;
+        public bool hizYemUzatsin = false;
+        public float hizCarpani = 2.0f;      // 2 = 2 kat hizli hareket
+        public float hizEfektSuresi = 5.0f;  // Kac saniye hizli kalsin
+        public int hizYemPuani = 30;
+        public bool hizRengiAcik = true;     // Hizliyken yilan hafif turkuaz parlar
 
         [Header("7. Son Care Yedek Renkler (Prefab ve sprite yoksa)")]
         public Color basRengi = new Color(0.2f, 0.95f, 0.45f);
@@ -80,6 +88,9 @@ namespace ChronoSnake.Oyun
 
         public int Skor => skor;
         public bool OyunBittiMi => oyunBitti;
+        public int EnYuksekSkor => enYuksekSkor;
+        public bool YeniRekorMu => yeniRekorMu;
+        public float HizKalanSure => hizSayaci;
 
         // --- KENDI VERI YAPIMIZ (Cift Yonlu Bagli Liste) ---
         private YilanGovdeZinciri<YilanParcasi> govde = new YilanGovdeZinciri<YilanParcasi>();
@@ -91,6 +102,7 @@ namespace ChronoSnake.Oyun
         private Vector2Int mevcutYon = Vector2Int.right;
         private Vector2Int siradakiYon = Vector2Int.right;
         private float zamanSayaci;
+        private float hizSayaci;
         private float portalEfektSayaci;
         private int skor;
         private bool oyunBitti;
@@ -191,10 +203,27 @@ namespace ChronoSnake.Oyun
                 GorselOlcekleriYenile();
             }
 
-            zamanSayaci += Time.deltaTime;
-            while (zamanSayaci >= adimSuresi)
+            if (hizSayaci > 0f)
             {
-                zamanSayaci -= adimSuresi;
+                hizSayaci -= Time.deltaTime;
+                if (hizSayaci <= 0f)
+                {
+                    hizSayaci = 0f;
+                    if (hizRengiAcik)
+                        YilanOrijinalRengineDon();
+
+                    Debug.Log("Hizlandirma bitti! Normal hiz ve renge donuldu.");
+                }
+            }
+
+            float guncelAdimSuresi = (hizSayaci > 0f && hizCarpani > 0.01f)
+                ? Mathf.Max(0.03f, adimSuresi / hizCarpani)
+                : adimSuresi;
+
+            zamanSayaci += Time.deltaTime;
+            while (zamanSayaci >= guncelAdimSuresi)
+            {
+                zamanSayaci -= guncelAdimSuresi;
                 AdimAt();
 
                 if (oyunBitti)
@@ -248,12 +277,18 @@ namespace ChronoSnake.Oyun
                 return;
             }
 
+            bool kuyrukKaresiMi = govde.Uzunluk > 1 && yeniBasKare == govde.Kuyruk.Veri.Kare;
+            if (doluMatris[yeniBasKare.x, yeniBasKare.y] && (kuyrukUcuOldursun || !kuyrukKaresiMi))
+            {
+                OyunuBitir();
+                return;
+            }
+
             bool yemYendi = YemYoneticisi.Ornek != null && YemYoneticisi.Ornek.YemVarMi(yeniBasKare);
             YemTipi yenenTip = yemYendi ? YemYoneticisi.Ornek.SonYenenTip : YemTipi.Normal;
             bool uzasinMi = yemYendi && (yenenTip != YemTipi.TersYem || tersYemUzatsin);
 
-            bool bosalacakKuyrukMu = !uzasinMi && govde.Uzunluk > 1 && yeniBasKare == govde.Kuyruk.Veri.Kare;
-            if (doluMatris[yeniBasKare.x, yeniBasKare.y] && !bosalacakKuyrukMu)
+            if (doluMatris[yeniBasKare.x, yeniBasKare.y] && uzasinMi)
             {
                 OyunuBitir();
                 return;
@@ -287,12 +322,17 @@ namespace ChronoSnake.Oyun
 
                 if (yenenTip == YemTipi.TersYem)
                     YilaniTersCevir();
+                else if (yenenTip == YemTipi.HizYem)
+                    HizlandirmayiBaslat();
 
                 if (YemYoneticisi.Ornek != null)
                     YemYoneticisi.Ornek.YeniYemOlustur(doluMatris);
             }
 
             GorselleriGuncelle();
+
+            if (hizSayaci > 0f && hizRengiAcik)
+                YilanRenginiAyarla(new Color(0.55f, 0.95f, 1f));
         }
 
         private void YilaniTersCevir()
@@ -519,6 +559,14 @@ namespace ChronoSnake.Oyun
                     parca.BirimOlcek = parca.IlkPrefabOlcegi;
                 }
             }
+
+            if (parca.OrijinalRenkler == null || hizSayaci <= 0f)
+            {
+                SpriteRenderer[] tumSr = parca.Obje.GetComponentsInChildren<SpriteRenderer>(true);
+                parca.OrijinalRenkler = new Color[tumSr.Length];
+                for (int i = 0; i < tumSr.Length; i++)
+                    parca.OrijinalRenkler[i] = tumSr[i].color;
+            }
         }
 
         private void ParcaOlcekVeAciUygula(YilanParcasi parca, float aci)
@@ -647,16 +695,170 @@ namespace ChronoSnake.Oyun
         }
 
         private void PuaniArtir(YemTipi tip)
+{
+    int puan;
+
+    if (tip == YemTipi.AltinYem)
+        puan = altinYemPuani;
+    else if (tip == YemTipi.TersYem)
+        puan = tersYemPuani;
+    else if (tip == YemTipi.HizYem)
+        puan = hizYemPuani;
+    else
+        puan = normalYemPuani;
+
+    bool ikiKatMi = hizSayaci > 0f;
+    if (ikiKatMi)
+        puan *= 2;
+
+    skor += puan;
+
+    if (ikiKatMi)
+        Debug.Log("Hızlı 2x puan! +" + puan + " | Skor: " + skor);
+}
+
+        private void HizlandirmayiBaslat()
         {
-            if (tip == YemTipi.AltinYem) skor += altinYemPuani;
-            else if (tip == YemTipi.TersYem) skor += tersYemPuani;
-            else skor += normalYemPuani;
+            hizSayaci = Mathf.Max(0f, hizEfektSuresi);
+            if (hizRengiAcik && hizSayaci > 0f)
+                YilanRenginiAyarla(new Color(0.55f, 0.95f, 1f));
+
+            Debug.Log("Hizlandirma alindi! " + hizSayaci.ToString("0.0") + " sn boyunca " + hizCarpani + "x hiz.");
         }
+
+        private void YilanRenginiAyarla(Color renk)
+        {
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
+            while (dugum != null)
+            {
+                if (dugum.Veri.Obje != null)
+                {
+                    foreach (SpriteRenderer sr in dugum.Veri.Obje.GetComponentsInChildren<SpriteRenderer>(true))
+                        sr.color = renk;
+                }
+                dugum = dugum.Sonraki;
+            }
+        }
+
+        private void YilanOrijinalRengineDon()
+        {
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
+            while (dugum != null)
+            {
+                if (dugum.Veri.Obje != null)
+                {
+                    SpriteRenderer[] tumSr = dugum.Veri.Obje.GetComponentsInChildren<SpriteRenderer>(true);
+                    Color[] ilkRenkler = dugum.Veri.OrijinalRenkler;
+
+                    for (int i = 0; i < tumSr.Length; i++)
+                    {
+                        if (ilkRenkler != null && i < ilkRenkler.Length)
+                            tumSr[i].color = ilkRenkler[i];
+                        else
+                            tumSr[i].color = Color.white;
+                    }
+                }
+                dugum = dugum.Sonraki;
+            }
+        }
+
+        private int enYuksekSkor;
+        private bool yeniRekorMu;
+        private const string HighScoreAnahtari = "ChronoSnake_HighScore";
 
         private void OyunuBitir()
         {
+            if (oyunBitti) return;
             oyunBitti = true;
-            Debug.Log("Oyun bitti! Skor: " + skor + " | Tekrar baslamak icin Space'e bas.");
+            hizSayaci = 0f;
+
+            // Kayitli en yuksek skoru oku ve gecildiyse guncelle
+            enYuksekSkor = PlayerPrefs.GetInt(HighScoreAnahtari, 0);
+            if (skor > enYuksekSkor)
+            {
+                enYuksekSkor = skor;
+                yeniRekorMu = true;
+                PlayerPrefs.SetInt(HighScoreAnahtari, enYuksekSkor);
+                PlayerPrefs.Save();
+            }
+            else
+            {
+                yeniRekorMu = false;
+            }
+
+            // Olunce yilanin tum parcalarini kirmiziya boya
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
+            while (dugum != null)
+            {
+                if (dugum.Veri.Obje != null)
+                {
+                    foreach (SpriteRenderer sr in dugum.Veri.Obje.GetComponentsInChildren<SpriteRenderer>(true))
+                        sr.color = new Color(1f, 0.25f, 0.25f);
+                }
+                dugum = dugum.Sonraki;
+            }
+
+            Debug.Log("Oyun bitti! Skor: " + skor + " | En Yuksek Skor: " + enYuksekSkor + " | Tekrar baslamak icin Space'e bas.");
+        }
+
+        private void OnGUI()
+        {
+            if (!oyunBitti) return;
+
+            // Ekrani hafif karart
+            GUI.color = new Color(0f, 0f, 0f, 0.6f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            GUIStyle baslikStili = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = Mathf.RoundToInt(Screen.height * 0.08f),
+                fontStyle = FontStyle.Bold
+            };
+            baslikStili.normal.textColor = new Color(1f, 0.3f, 0.3f);
+
+            GUIStyle skorStili = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = Mathf.RoundToInt(Screen.height * 0.04f)
+            };
+            skorStili.normal.textColor = Color.white;
+
+            GUIStyle rekorStili = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = Mathf.RoundToInt(Screen.height * 0.038f),
+                fontStyle = yeniRekorMu ? FontStyle.Bold : FontStyle.Normal
+            };
+            rekorStili.normal.textColor = yeniRekorMu ? new Color(1f, 0.85f, 0.2f) : new Color(0.85f, 0.85f, 0.85f);
+
+            GUIStyle altStil = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = Mathf.RoundToInt(Screen.height * 0.03f)
+            };
+            altStil.normal.textColor = Color.white;
+
+            float ortaY = Screen.height * 0.5f;
+            string rekorYazisi = yeniRekorMu
+                ? "En Yüksek Skor: " + enYuksekSkor + "  (YENİ REKOR!)"
+                : "En Yüksek Skor: " + enYuksekSkor;
+
+            GUI.Label(new Rect(0f, ortaY - Screen.height * 0.16f, Screen.width, Screen.height * 0.12f), "OYUN BİTTİ", baslikStili);
+            GUI.Label(new Rect(0f, ortaY - Screen.height * 0.02f, Screen.width, Screen.height * 0.06f), "Skor: " + skor, skorStili);
+            GUI.Label(new Rect(0f, ortaY + Screen.height * 0.045f, Screen.width, Screen.height * 0.06f), rekorYazisi, rekorStili);
+            GUI.Label(new Rect(0f, ortaY + Screen.height * 0.125f, Screen.width, Screen.height * 0.06f), "Tekrar başlamak için Space'e bas", altStil);
+        }
+
+        [ContextMenu("En Yuksek Skoru Sifirla")]
+        public void EnYuksekSkoruSifirla()
+        {
+            PlayerPrefs.DeleteKey(HighScoreAnahtari);
+            PlayerPrefs.Save();
+            enYuksekSkor = 0;
+            yeniRekorMu = false;
+            Debug.Log("En yuksek skor sifirlandi.");
         }
     }
 }
