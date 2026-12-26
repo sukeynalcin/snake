@@ -348,6 +348,59 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &613008155
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 613008156}
+  - component: {fileID: 613008157}
+  m_Layer: 0
+  m_Name: CamurEditoru
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &613008156
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 613008155}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.97, y: -0.05, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &613008157
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 613008155}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b10f549142476f04a8afed9771610742, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ChronoSnake.Oyun.CamurEditoru
+  yilan: {fileID: 0}
+  editorAcik: 1
+  maksCamurSayisi: 4
+  gecmisKapasitesi: 200
+  bilgiSeridiGoster: 1
+  camurSprite: {fileID: 21300000, guid: c21995325c7b14742b00565dfca41127, type: 3}
+  camurRengi: {r: 1, g: 1, b: 1, a: 0.8}
+  camurDolulukOrani: 1.06
+  camurSortingOrder: 1
 --- !u!1 &619394800
 GameObject:
   m_ObjectHideFlags: 0
@@ -615,6 +668,60 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1492059857
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1492059858}
+  - component: {fileID: 1492059859}
+  m_Layer: 0
+  m_Name: SkorTablosuYoneticisi
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1492059858
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1492059857}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.97, y: -0.05, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1492059859
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1492059857}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 42a0b9ab02c89a74382f72aaf79937ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ChronoSnake.Oyun.SkorTablosuYoneticisi
+  yilan: {fileID: 0}
+  aktifAlgoritma: 2
+  maksKayitSayisi: 50
+  gosterilecekSatirSayisi: 10
+  sifirSkorKaydet: 1
+  oyunBitinceOtomatikAc: 1
+  sagBosluk: 110
+  ustBosluk: 65
+  testVeriSayisi: 2000
+  testTohumaDegeri: 42
 --- !u!1 &1574728554
 GameObject:
   m_ObjectHideFlags: 0
@@ -764,6 +871,16 @@ MonoBehaviour:
   sadeceTehlikedeyken: 1
   tehlikeMesafesi: 3
   geriSarmaRengi: {r: 1, g: 0.85, b: 0.3, a: 1}
+  havuzlamaAcik: 1
+  havuzOnIsitmaAcik: 1
+  onIsitmaGovde: 16
+  onIsitmaKose: 8
+  camurHazirliktaBekle: 1
+  camurYavaslatmaAcik: 1
+  camurEfektiAcik: 1
+  camurRengi: {r: 0.76, g: 0.58, b: 0.42, a: 1}
+  camurSallanmaAcisi: 7
+  camurNabizOrani: 0.08
 --- !u!1 &2080478663
 GameObject:
   m_ObjectHideFlags: 0
@@ -812,6 +929,7 @@ MonoBehaviour:
   yukseklik: 15
   kareBoyutu: 1
   baslangicKosesi: {x: -14, y: -7.51}
+  camurMaliyeti: 2.5
 --- !u!1001 &1139089864807132040
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -894,3 +1012,5 @@ SceneRoots:
   - {fileID: 289176433}
   - {fileID: 1574728555}
   - {fileID: 1178660369}
+  - {fileID: 613008156}
+  - {fileID: 1492059858}

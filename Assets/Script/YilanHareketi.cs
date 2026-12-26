@@ -111,8 +111,17 @@ namespace ChronoSnake.Oyun
         [SerializeField, Min(0)] private int onIsitmaGovde = 16;
         [SerializeField, Min(0)] private int onIsitmaKose = 8;
 
+        [Header("10. Camur Editoru ve Yavaslama")]
+        [SerializeField] private bool camurHazirliktaBekle = true;
+        [SerializeField] private bool camurYavaslatmaAcik = true;
+        [SerializeField] private bool camurEfektiAcik = true;
+        [SerializeField] private Color camurRengi = new Color(0.76f, 0.58f, 0.42f);
+        [SerializeField, Range(0f, 20f)] private float camurSallanmaAcisi = 7f;
+        [SerializeField, Range(0f, 0.25f)] private float camurNabizOrani = 0.08f;
+
         public int Skor => skor;
         public bool OyunBittiMi => oyunBitti;
+        public bool OyunBasladiMi => oyunBasladi;
         public int EnYuksekSkor => enYuksekSkor;
         public bool YeniRekorMu => yeniRekorMu;
         public float HizKalanSure => hizSayaci;
@@ -165,6 +174,9 @@ namespace ChronoSnake.Oyun
         private int enYuksekSkor;
         private bool yeniRekorMu;
         private bool oyunBitti;
+        private bool oyunBasladi;
+        private bool camurdaMi;
+        private float camurEfektZamani;
         private Sprite varsayilanSprite;
 
         private const string HighScoreAnahtari = "ChronoSnake_HighScore";
@@ -194,6 +206,7 @@ namespace ChronoSnake.Oyun
             ParcaHavuzunuHazirla();
             BaslangicYilaniniOlustur();
             ZamanTamponunuHazirla();
+            oyunBasladi = !camurHazirliktaBekle;
 
             if (YemYoneticisi.Ornek != null)
                 YemYoneticisi.Ornek.YeniYemOlustur(doluMatris);
@@ -249,7 +262,7 @@ namespace ChronoSnake.Oyun
 
         private void FixedUpdate()
         {
-            if (!geriSarmaAcik || oyunBitti || zamanTamponu == null)
+            if (!geriSarmaAcik || oyunBitti || !oyunBasladi || zamanTamponu == null)
                 return;
 
             if (geriSariyor)
@@ -268,6 +281,16 @@ namespace ChronoSnake.Oyun
             {
                 if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
                     SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                return;
+            }
+
+            if (!oyunBasladi)
+            {
+                if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+                {
+                    oyunBasladi = true;
+                    zamanSayaci = 0f;
+                }
                 return;
             }
 
@@ -291,7 +314,7 @@ namespace ChronoSnake.Oyun
                 if (hizSayaci <= 0f)
                 {
                     hizSayaci = 0f;
-                    if (hizRengiAcik)
+                    if (hizRengiAcik && !(camurEfektiAcik && camurdaMi))
                         YilanOrijinalRengineDon();
 
                     Debug.Log("Hizlandirma bitti! Normal hiz ve renge donuldu.");
@@ -301,6 +324,20 @@ namespace ChronoSnake.Oyun
             float guncelAdimSuresi = (hizSayaci > 0f && hizCarpani > 0.01f)
                 ? Mathf.Max(0.03f, adimSuresi / hizCarpani)
                 : adimSuresi;
+
+            bool suAnCamurda = false;
+            if (camurYavaslatmaAcik && !govde.BosMu && IzgaraYoneticisi.Ornek != null)
+            {
+                Vector2Int basKare = govde.Bas.Veri.Kare;
+                float maliyet = IzgaraYoneticisi.Ornek.KareMaliyetiGetir(basKare.x, basKare.y);
+                if (maliyet > 1f && !float.IsInfinity(maliyet))
+                {
+                    guncelAdimSuresi *= maliyet;
+                    suAnCamurda = true;
+                }
+            }
+
+            CamurDurumunuGuncelle(suAnCamurda);
 
             zamanSayaci += Time.deltaTime;
             while (zamanSayaci >= guncelAdimSuresi)
@@ -503,6 +540,7 @@ namespace ChronoSnake.Oyun
 
             kalanGeriSarmaHakki--;
             geriSariyor = true;
+            camurdaMi = false;
             sonKayitVar = false;
 
             float sabitAdim = Mathf.Max(0.005f, Time.fixedDeltaTime);
@@ -560,10 +598,8 @@ namespace ChronoSnake.Oyun
                     AnlikGoruntuyuUygula(in sonUygulananKayit, false);
 
                 geriSariyor = false;
-                YilanOrijinalRengineDon();
-
-                if (hizSayaci > 0f && hizRengiAcik)
-                    YilanRenginiAyarla(HizRengi);
+                camurdaMi = false;
+                AktifRengiUygula();
             }
         }
 
@@ -686,8 +722,14 @@ namespace ChronoSnake.Oyun
 
             GorselleriGuncelle();
 
-            if (hizSayaci > 0f && hizRengiAcik)
-                YilanRenginiAyarla(HizRengi);
+            bool yeniCamurda = SuAnCamurdaMi();
+            if (yeniCamurda != camurdaMi)
+            {
+                camurdaMi = yeniCamurda;
+                camurEfektZamani = 0f;
+            }
+
+            AktifRengiUygula();
         }
 
         private void YilaniTersCevir()
@@ -942,7 +984,7 @@ namespace ChronoSnake.Oyun
                 }
             }
 
-            if (parca.OrijinalRenkler == null || (!geriSariyor && hizSayaci <= 0f))
+            if (parca.OrijinalRenkler == null || (!geriSariyor && hizSayaci <= 0f && !camurdaMi))
             {
                 SpriteRenderer[] tumSr = parca.Sprites;
                 parca.OrijinalRenkler = new Color[tumSr.Length];
@@ -1166,6 +1208,7 @@ namespace ChronoSnake.Oyun
             oyunBitti = true;
             geriSariyor = false;
             hizSayaci = 0f;
+            camurdaMi = false;
 
             enYuksekSkor = PlayerPrefs.GetInt(HighScoreAnahtari, 0);
             if (skor > enYuksekSkor)
@@ -1193,6 +1236,75 @@ namespace ChronoSnake.Oyun
             enYuksekSkor = 0;
             yeniRekorMu = false;
             Debug.Log("En yuksek skor sifirlandi.");
+        }
+
+        public bool KareYilandaMi(Vector2Int kare)
+        {
+            if (doluMatris == null || kare.x < 0 || kare.x >= genislik || kare.y < 0 || kare.y >= yukseklik)
+                return false;
+
+            return doluMatris[kare.x, kare.y];
+        }
+
+        private bool SuAnCamurdaMi()
+        {
+            if (!camurYavaslatmaAcik || govde.BosMu || IzgaraYoneticisi.Ornek == null)
+                return false;
+
+            Vector2Int basKare = govde.Bas.Veri.Kare;
+            float maliyet = IzgaraYoneticisi.Ornek.KareMaliyetiGetir(basKare.x, basKare.y);
+            return maliyet > 1f && !float.IsInfinity(maliyet);
+        }
+
+        private void CamurDurumunuGuncelle(bool suAnCamurda)
+        {
+            if (suAnCamurda != camurdaMi)
+            {
+                camurdaMi = suAnCamurda;
+                camurEfektZamani = 0f;
+
+                if (camurEfektiAcik)
+                    AktifRengiUygula();
+
+                if (!camurdaMi && !govde.BosMu)
+                    BasGorseliniSifirla();
+            }
+
+            if (camurdaMi && camurEfektiAcik && !govde.BosMu && govde.Bas.Veri.Obje != null)
+            {
+                camurEfektZamani += Time.deltaTime;
+                YilanParcasi bas = govde.Bas.Veri;
+
+                float tabanAci = Mathf.Atan2(mevcutYon.y, mevcutYon.x) * Mathf.Rad2Deg + basAciDuzeltmesi;
+                float sallanma = Mathf.Sin(camurEfektZamani * 28f) * camurSallanmaAcisi;
+                float nabiz = 1f - Mathf.Abs(Mathf.Sin(camurEfektZamani * 14f)) * camurNabizOrani;
+                float oran = basBoyutu * PortalEfektCarpani() * nabiz;
+
+                bas.Obje.transform.localScale = new Vector3(
+                    bas.BirimOlcek.x * oran,
+                    bas.BirimOlcek.y * oran,
+                    bas.BirimOlcek.z);
+                bas.Obje.transform.rotation = Quaternion.Euler(0f, 0f, tabanAci + sallanma);
+            }
+        }
+
+        private void BasGorseliniSifirla()
+        {
+            YilanParcasi bas = govde.Bas.Veri;
+            if (bas.Obje == null) return;
+
+            float tabanAci = Mathf.Atan2(mevcutYon.y, mevcutYon.x) * Mathf.Rad2Deg + basAciDuzeltmesi;
+            ParcaOlcekVeAciUygula(bas, tabanAci);
+        }
+
+        private void AktifRengiUygula()
+        {
+            if (camurEfektiAcik && camurdaMi)
+                YilanRenginiAyarla(camurRengi);
+            else if (hizSayaci > 0f && hizRengiAcik)
+                YilanRenginiAyarla(HizRengi);
+            else
+                YilanOrijinalRengineDon();
         }
     }
 }
