@@ -105,6 +105,12 @@ namespace ChronoSnake.Oyun
         [SerializeField, Range(1, 5)] private int tehlikeMesafesi = 3;
         [SerializeField] private Color geriSarmaRengi = new Color(1f, 0.85f, 0.3f);
 
+        [Header("9. Parca Havuzu (ArrayStack - ObjectPool)")]
+        [SerializeField] private bool havuzlamaAcik = true;
+        [SerializeField] private bool havuzOnIsitmaAcik = true;
+        [SerializeField, Min(0)] private int onIsitmaGovde = 16;
+        [SerializeField, Min(0)] private int onIsitmaKose = 8;
+
         public int Skor => skor;
         public bool OyunBittiMi => oyunBitti;
         public int EnYuksekSkor => enYuksekSkor;
@@ -118,7 +124,18 @@ namespace ChronoSnake.Oyun
             && zamanTamponu != null && !zamanTamponu.BosMu
             && (!sadeceTehlikedeyken || TehlikedeMi());
 
+        public int ToplamUretilenParca => toplamUretilenParca;
+        public int HavuzdanAlinanSayisi => havuzdanAlinanSayisi;
+        public int HavuzdaBekleyenSayisi =>
+            (basHavuzu != null ? basHavuzu.Sayi : 0) +
+            (govdeHavuzu != null ? govdeHavuzu.Sayi : 0) +
+            (koseHavuzu != null ? koseHavuzu.Sayi : 0) +
+            (kuyrukHavuzu != null ? kuyrukHavuzu.Sayi : 0);
+
+        // [LINKED LIST] Cift yonlu bagli liste - govde hareketi, uzama ve ters cevirme
         private readonly YilanGovdeZinciri<YilanParcasi> govde = new YilanGovdeZinciri<YilanParcasi>();
+
+        // [RING BUFFER] Dairesel tampon - R ile 3 sn geri sarma
         private ZamanTamponu<ZamanKaydi> zamanTamponu;
         private Vector2Int[] kareHavuzu;
         private int maksGovdeUzunlugu;
@@ -127,6 +144,14 @@ namespace ChronoSnake.Oyun
         private int geriSarmaAdimHizi = 1;
         private ZamanKaydi sonUygulananKayit;
         private bool sonKayitVar;
+
+        // [ARRAY STACK] ObjectPool - Instantiate/Destroy yerine parca yeniden kullanimi
+        private ArrayStack<YilanParcasi> basHavuzu;
+        private ArrayStack<YilanParcasi> govdeHavuzu;
+        private ArrayStack<YilanParcasi> koseHavuzu;
+        private ArrayStack<YilanParcasi> kuyrukHavuzu;
+        private int toplamUretilenParca;
+        private int havuzdanAlinanSayisi;
 
         private bool[,] doluMatris;
         private int genislik;
@@ -166,6 +191,7 @@ namespace ChronoSnake.Oyun
             yukseklik = IzgaraYoneticisi.Ornek.yukseklik;
             doluMatris = new bool[genislik, yukseklik];
 
+            ParcaHavuzunuHazirla();
             BaslangicYilaniniOlustur();
             ZamanTamponunuHazirla();
 
@@ -289,6 +315,11 @@ namespace ChronoSnake.Oyun
 
         private void OnDestroy()
         {
+            if (basHavuzu != null) basHavuzu.Temizle();
+            if (govdeHavuzu != null) govdeHavuzu.Temizle();
+            if (koseHavuzu != null) koseHavuzu.Temizle();
+            if (kuyrukHavuzu != null) kuyrukHavuzu.Temizle();
+
             if (varsayilanSprite != null)
             {
                 Destroy(varsayilanSprite.texture);
@@ -316,6 +347,100 @@ namespace ChronoSnake.Oyun
                 siradakiYon = istenen;
         }
 
+        #region [ARRAY STACK] Parca Havuzu (ObjectPool)
+        private void ParcaHavuzunuHazirla()
+        {
+            int kapasite = Mathf.Max(16, genislik * yukseklik);
+            basHavuzu = new ArrayStack<YilanParcasi>(kapasite);
+            govdeHavuzu = new ArrayStack<YilanParcasi>(kapasite);
+            koseHavuzu = new ArrayStack<YilanParcasi>(kapasite);
+            kuyrukHavuzu = new ArrayStack<YilanParcasi>(kapasite);
+
+            toplamUretilenParca = 0;
+            havuzdanAlinanSayisi = 0;
+
+            if (!havuzlamaAcik || !havuzOnIsitmaAcik)
+                return;
+
+            HavuzDoldur(ParcaRolu.Bas, Mathf.Min(2, kapasite));
+            HavuzDoldur(ParcaRolu.Kuyruk, Mathf.Min(2, kapasite));
+            HavuzDoldur(ParcaRolu.Govde, Mathf.Min(onIsitmaGovde, kapasite));
+
+            if (kosePrefab != null || koseSprite != null)
+                HavuzDoldur(ParcaRolu.Kose, Mathf.Min(onIsitmaKose, kapasite));
+        }
+
+        private void HavuzDoldur(ParcaRolu rol, int adet)
+        {
+            GameObject prefab = PrefabGetir(rol);
+            string isim = RolAdiGetir(rol);
+
+            for (int i = 0; i < adet; i++)
+            {
+                YilanParcasi parca = ParcaYeniUret(Vector2Int.zero, rol, isim, prefab, Vector3.zero);
+                HavuzaGeriBirak(parca);
+            }
+        }
+
+        private ArrayStack<YilanParcasi> HavuzGetir(ParcaRolu rol)
+        {
+            if (rol == ParcaRolu.Bas) return basHavuzu;
+            if (rol == ParcaRolu.Kose) return koseHavuzu;
+            if (rol == ParcaRolu.Kuyruk) return kuyrukHavuzu;
+            return govdeHavuzu;
+        }
+
+        private void HavuzaGeriBirak(YilanParcasi parca)
+        {
+            if (parca == null || parca.Obje == null)
+                return;
+
+            if (!havuzlamaAcik)
+            {
+                Destroy(parca.Obje);
+                return;
+            }
+
+            ArrayStack<YilanParcasi> havuz = HavuzGetir(parca.Rol);
+            if (havuz != null && havuz.Ekle(in parca))
+            {
+                ParcaRengiSifirla(parca);
+                parca.Obje.SetActive(false);
+                return;
+            }
+
+            Destroy(parca.Obje);
+        }
+
+        private void ParcaRengiSifirla(YilanParcasi parca)
+        {
+            if (parca == null || parca.Sprites == null || parca.OrijinalRenkler == null)
+                return;
+
+            SpriteRenderer[] tumSr = parca.Sprites;
+            Color[] ilkRenkler = parca.OrijinalRenkler;
+            for (int i = 0; i < tumSr.Length; i++)
+            {
+                if (tumSr[i] != null && i < ilkRenkler.Length)
+                    tumSr[i].color = ilkRenkler[i];
+            }
+        }
+
+        [ContextMenu("Havuz Istatistiklerini Yazdir")]
+        public void HavuzIstatistikleriniYazdir()
+        {
+            Debug.Log(
+                "ArrayStack Havuz | Uretilen: " + toplamUretilenParca +
+                " | Havuzdan Alinan: " + havuzdanAlinanSayisi +
+                " | Bekleyen: " + HavuzdaBekleyenSayisi +
+                " (Bas:" + (basHavuzu != null ? basHavuzu.Sayi : 0) +
+                ", Govde:" + (govdeHavuzu != null ? govdeHavuzu.Sayi : 0) +
+                ", Kose:" + (koseHavuzu != null ? koseHavuzu.Sayi : 0) +
+                ", Kuyruk:" + (kuyrukHavuzu != null ? kuyrukHavuzu.Sayi : 0) + ")");
+        }
+        #endregion
+
+        #region [RING BUFFER] Zaman Pusulasi (3 sn Geri Sarma - R)
         private void ZamanTamponunuHazirla()
         {
             kalanGeriSarmaHakki = Mathf.Max(0, geriSarmaHakki);
@@ -456,14 +581,13 @@ namespace ChronoSnake.Oyun
             while (govde.Uzunluk > hedefUzunluk)
             {
                 YilanParcasi fazla = govde.KuyruktanSil();
-                if (fazla.Obje != null)
-                    Destroy(fazla.Obje);
+                HavuzaGeriBirak(fazla);
             }
 
             while (govde.Uzunluk < hedefUzunluk)
             {
                 Vector2Int yeniKare = kareHavuzu[baslangic + govde.Uzunluk];
-                govde.SonaEkle(ParcaOlustur(yeniKare, ParcaRolu.Govde, "Yilan_Govde"));
+                govde.SonaEkle(ParcaOlustur(yeniKare, ParcaRolu.Govde, RolAdiGetir(ParcaRolu.Govde)));
             }
 
             YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
@@ -490,7 +614,9 @@ namespace ChronoSnake.Oyun
             if (geriSarmaTonla)
                 YilanRenginiAyarla(geriSarmaRengi);
         }
+        #endregion
 
+        #region [LINKED LIST] Hareket ve Ters Cevirme
         private void AdimAt()
         {
             if (govde.BosMu) return;
@@ -525,7 +651,7 @@ namespace ChronoSnake.Oyun
 
             if (uzasinMi)
             {
-                YilanParcasi yeniBas = ParcaOlustur(yeniBasKare, ParcaRolu.Bas, "Yilan_Bas");
+                YilanParcasi yeniBas = ParcaOlustur(yeniBasKare, ParcaRolu.Bas, RolAdiGetir(ParcaRolu.Bas));
                 govde.BasaEkle(yeniBas);
                 doluMatris[yeniBasKare.x, yeniBasKare.y] = true;
             }
@@ -588,6 +714,7 @@ namespace ChronoSnake.Oyun
 
             Debug.Log("Portal yendi! Yilan ters cevrildi. Yeni yon: " + mevcutYon);
         }
+        #endregion
 
         private void BaslangicYilaniniOlustur()
         {
@@ -623,6 +750,37 @@ namespace ChronoSnake.Oyun
         {
             GameObject prefab = PrefabGetir(rol);
             Vector3 konum = IzgaraYoneticisi.Ornek.KareyiDunyaKonumunaCevir(kare.x, kare.y);
+
+            if (havuzlamaAcik)
+            {
+                ArrayStack<YilanParcasi> havuz = HavuzGetir(rol);
+                while (havuz != null && havuz.Cikar(out YilanParcasi aday))
+                {
+                    if (aday != null && aday.Obje != null && aday.KaynakPrefab == prefab)
+                    {
+                        ParcaRolu eskiRol = aday.Rol;
+                        aday.Kare = kare;
+                        aday.Rol = rol;
+                        aday.Obje.name = isim;
+                        aday.Obje.transform.position = konum;
+                        aday.Obje.transform.rotation = Quaternion.identity;
+                        aday.Obje.SetActive(true);
+                        ParcaRengiSifirla(aday);
+
+                        if (eskiRol != rol || aday.Sprites == null || aday.OrijinalRenkler == null)
+                            ParcaGorunumunuTazele(aday);
+
+                        havuzdanAlinanSayisi++;
+                        return aday;
+                    }
+                }
+            }
+
+            return ParcaYeniUret(kare, rol, isim, prefab, konum);
+        }
+
+        private YilanParcasi ParcaYeniUret(Vector2Int kare, ParcaRolu rol, string isim, GameObject prefab, Vector3 konum)
+        {
             GameObject obje;
 
             if (prefab != null)
@@ -649,6 +807,7 @@ namespace ChronoSnake.Oyun
             };
 
             ParcaGorunumunuTazele(parca);
+            toplamUretilenParca++;
             return parca;
         }
 
@@ -697,15 +856,13 @@ namespace ChronoSnake.Oyun
 
                 if (dugum.Veri.Obje == null || dugum.Veri.KaynakPrefab != hedefPrefab)
                 {
-                    if (dugum.Veri.Obje != null)
-                        Destroy(dugum.Veri.Obje);
-
-                    dugum.Veri = ParcaOlustur(dugum.Veri.Kare, hedefRol, "Yilan_" + hedefRol);
+                    HavuzaGeriBirak(dugum.Veri);
+                    dugum.Veri = ParcaOlustur(dugum.Veri.Kare, hedefRol, RolAdiGetir(hedefRol));
                 }
                 else if (dugum.Veri.Rol != hedefRol)
                 {
                     dugum.Veri.Rol = hedefRol;
-                    dugum.Veri.Obje.name = "Yilan_" + hedefRol;
+                    dugum.Veri.Obje.name = RolAdiGetir(hedefRol);
                     ParcaGorunumunuTazele(dugum.Veri);
                 }
 
@@ -897,6 +1054,14 @@ namespace ChronoSnake.Oyun
             if (rol == ParcaRolu.Kose) return koseSprite;
             if (rol == ParcaRolu.Kuyruk) return kuyrukSprite;
             return govdeSprite;
+        }
+
+        private string RolAdiGetir(ParcaRolu rol)
+        {
+            if (rol == ParcaRolu.Bas) return "Yilan_Bas";
+            if (rol == ParcaRolu.Kose) return "Yilan_Kose";
+            if (rol == ParcaRolu.Kuyruk) return "Yilan_Kuyruk";
+            return "Yilan_Govde";
         }
 
         private float BoyutOraniGetir(ParcaRolu rol)
