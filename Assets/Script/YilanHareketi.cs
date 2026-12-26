@@ -15,7 +15,6 @@ namespace ChronoSnake.Oyun
         Kuyruk
     }
 
-    // Bagli listenin her dugumunde tutulan yilan parcasi bilgisi
     public class YilanParcasi
     {
         public Vector2Int Kare;
@@ -30,6 +29,18 @@ namespace ChronoSnake.Oyun
 
     public class YilanHareketi : MonoBehaviour
     {
+        private struct ZamanKaydi
+        {
+            public int Slot;
+            public int Uzunluk;
+            public Vector2Int MevcutYon;
+            public Vector2Int SiradakiYon;
+            public int Skor;
+            public float HizSayaci;
+            public float PortalEfektSayaci;
+            public float ZamanSayaci;
+        }
+
         [Header("1. Yilan Prefablari (Inspector'dan surukle)")]
         public GameObject basPrefab;
         public GameObject govdePrefab;
@@ -54,13 +65,11 @@ namespace ChronoSnake.Oyun
         public float govdeBoyutu = 1.0f;
         public float koseBoyutu = 1.0f;
         public float kuyrukBoyutu = 1.0f;
-        // Pozitif deger kuyrugu govdeden disari iter (ornek: 0.1 - 0.25)
         public float kuyrukOfseti = 0.0f;
 
         [Header("5. Yon / Aci Duzeltmeleri")]
         public float basAciDuzeltmesi = 0f;
         public float govdeAciDuzeltmesi = 0f;
-        // Kose sprite ham hali: Sag+Yukari = 0 | Yukari+Sol = -90 | Sol+Asagi = 180 | Asagi+Sag = 90
         public float koseAciDuzeltmesi = 0f;
         public float kuyrukAciDuzeltmesi = 0f;
         public int sortingOrder = 5;
@@ -69,23 +78,32 @@ namespace ChronoSnake.Oyun
         public float adimSuresi = 0.16f;
         public int baslangicUzunlugu = 3;
         public bool tersYemUzatsin = false;
-        public int cerceveKalinligi = 1; // 1 = en dis 1 karelik cerceve seridine degince olur (0 = sadece harita disi)
-        public bool kuyrukUcuOldursun = false; // Isaretlersen uzunluk 4 iken kendi kuyruguna degince de olur
+        public int cerceveKalinligi = 1;
+        public bool kuyrukUcuOldursun = false;
         public bool portalEfektiAcik = true;
         public float portalEfektSuresi = 0.25f;
         public int normalYemPuani = 10;
         public int altinYemPuani = 50;
         public int tersYemPuani = 20;
         public bool hizYemUzatsin = false;
-        public float hizCarpani = 2.0f;      // 2 = 2 kat hizli hareket
-        public float hizEfektSuresi = 5.0f;  // Kac saniye hizli kalsin
+        public float hizCarpani = 2.0f;
+        public float hizEfektSuresi = 5.0f;
         public int hizYemPuani = 30;
-        public bool hizRengiAcik = true;     // Hizliyken yilan hafif turkuaz parlar
+        public bool hizRengiAcik = true;
 
         [Header("7. Son Care Yedek Renkler (Prefab ve sprite yoksa)")]
         public Color basRengi = new Color(0.2f, 0.95f, 0.45f);
         public Color govdeRengi = new Color(0.1f, 0.7f, 0.3f);
         public Color kuyrukRengi = new Color(0.05f, 0.45f, 0.2f);
+
+        [Header("8. Zaman Pusulasi (3 sn Geri Sarma - R)")]
+        [SerializeField] private bool geriSarmaAcik = true;
+        [SerializeField, Min(0)] private int geriSarmaHakki = 1;
+        [SerializeField, Min(0.5f)] private float geriSarmaSuresi = 3f; // Kac saniye geri sarilacagi (Inspector'dan da guncelle)
+        [SerializeField, Min(0.05f)] private float geriSarmaAnimasyonSuresi = 0.45f;
+        [SerializeField] private bool sadeceTehlikedeyken = true;
+        [SerializeField, Range(1, 5)] private int tehlikeMesafesi = 3;
+        [SerializeField] private Color geriSarmaRengi = new Color(1f, 0.85f, 0.3f);
 
         public int Skor => skor;
         public bool OyunBittiMi => oyunBitti;
@@ -93,10 +111,23 @@ namespace ChronoSnake.Oyun
         public bool YeniRekorMu => yeniRekorMu;
         public float HizKalanSure => hizSayaci;
 
-        // --- KENDI VERI YAPIMIZ (Cift Yonlu Bagli Liste) ---
-        private readonly YilanGovdeZinciri<YilanParcasi> govde = new YilanGovdeZinciri<YilanParcasi>();
+        public int KalanGeriSarmaHakki => kalanGeriSarmaHakki;
+        public bool GeriSariyorMu => geriSariyor;
+        public bool GeriSarmaHazirMi =>
+            geriSarmaAcik && !oyunBitti && !geriSariyor && kalanGeriSarmaHakki > 0
+            && zamanTamponu != null && !zamanTamponu.BosMu
+            && (!sadeceTehlikedeyken || TehlikedeMi());
 
-        // --- OYUN DURUMU ---
+        private readonly YilanGovdeZinciri<YilanParcasi> govde = new YilanGovdeZinciri<YilanParcasi>();
+        private ZamanTamponu<ZamanKaydi> zamanTamponu;
+        private Vector2Int[] kareHavuzu;
+        private int maksGovdeUzunlugu;
+        private int kalanGeriSarmaHakki;
+        private bool geriSariyor;
+        private int geriSarmaAdimHizi = 1;
+        private ZamanKaydi sonUygulananKayit;
+        private bool sonKayitVar;
+
         private bool[,] doluMatris;
         private int genislik;
         private int yukseklik;
@@ -115,13 +146,8 @@ namespace ChronoSnake.Oyun
         private static readonly Color HizRengi = new Color(0.55f, 0.95f, 1f);
         private static readonly Color OlumRengi = new Color(1f, 0.25f, 0.25f);
 
-        // =====================================================================
-        // 1. BASLANGIC VE PREFAB YUKLEME
-        // =====================================================================
-
         private void Awake()
         {
-            // ArayuzYoneticisi.Start() calismadan once kayitli rekor hazir olsun
             enYuksekSkor = PlayerPrefs.GetInt(HighScoreAnahtari, 0);
         }
 
@@ -141,6 +167,7 @@ namespace ChronoSnake.Oyun
             doluMatris = new bool[genislik, yukseklik];
 
             BaslangicYilaniniOlustur();
+            ZamanTamponunuHazirla();
 
             if (YemYoneticisi.Ornek != null)
                 YemYoneticisi.Ornek.YeniYemOlustur(doluMatris);
@@ -161,7 +188,6 @@ namespace ChronoSnake.Oyun
                 return;
 
             string temizYol = yol.Trim().Replace("\\", "/");
-
             string resourcesYolu = ResourcesYolunaCevir(temizYol);
             if (!string.IsNullOrEmpty(resourcesYolu))
                 prefabAlani = Resources.Load<GameObject>(resourcesYolu);
@@ -195,9 +221,20 @@ namespace ChronoSnake.Oyun
             return sonuc;
         }
 
-        // =====================================================================
-        // 2. ANA DONGU VE GIRIS (Yeni Input System)
-        // =====================================================================
+        private void FixedUpdate()
+        {
+            if (!geriSarmaAcik || oyunBitti || zamanTamponu == null)
+                return;
+
+            if (geriSariyor)
+            {
+                GeriSarmaAdimiUygula();
+                return;
+            }
+
+            if (kalanGeriSarmaHakki > 0)
+                AnlikGoruntuKaydet();
+        }
 
         private void Update()
         {
@@ -208,7 +245,13 @@ namespace ChronoSnake.Oyun
                 return;
             }
 
+            if (geriSariyor)
+                return;
+
             YonGirisiniOku();
+            GeriSarmaGirisiniOku();
+            if (geriSariyor)
+                return;
 
             if (portalEfektSayaci > 0f)
             {
@@ -273,9 +316,180 @@ namespace ChronoSnake.Oyun
                 siradakiYon = istenen;
         }
 
-        // =====================================================================
-        // 3. HAREKET ADIMI VE TERS CEVIRME (DOUBLY LINKED LIST)
-        // =====================================================================
+        private void ZamanTamponunuHazirla()
+        {
+            kalanGeriSarmaHakki = Mathf.Max(0, geriSarmaHakki);
+            geriSariyor = false;
+            sonKayitVar = false;
+
+            float sabitAdim = Mathf.Max(0.005f, Time.fixedDeltaTime);
+            int kapasite = Mathf.Max(1, Mathf.RoundToInt(geriSarmaSuresi / sabitAdim));
+            maksGovdeUzunlugu = Mathf.Max(1, genislik * yukseklik);
+
+            zamanTamponu = new ZamanTamponu<ZamanKaydi>(kapasite);
+            kareHavuzu = new Vector2Int[kapasite * maksGovdeUzunlugu];
+
+            AnlikGoruntuKaydet();
+        }
+
+        private void AnlikGoruntuKaydet()
+        {
+            if (zamanTamponu == null || kareHavuzu == null || govde.BosMu)
+                return;
+
+            int slot = zamanTamponu.YazilacakIndeks;
+            int baslangic = slot * maksGovdeUzunlugu;
+            int adet = 0;
+
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
+            while (dugum != null && adet < maksGovdeUzunlugu)
+            {
+                kareHavuzu[baslangic + adet] = dugum.Veri.Kare;
+                adet++;
+                dugum = dugum.Sonraki;
+            }
+
+            ZamanKaydi kayit = new ZamanKaydi
+            {
+                Slot = slot,
+                Uzunluk = adet,
+                MevcutYon = mevcutYon,
+                SiradakiYon = siradakiYon,
+                Skor = skor,
+                HizSayaci = hizSayaci,
+                PortalEfektSayaci = portalEfektSayaci,
+                ZamanSayaci = zamanSayaci
+            };
+
+            zamanTamponu.SonaEkle(in kayit);
+        }
+
+        private void GeriSarmaGirisiniOku()
+        {
+            if (!geriSarmaAcik || kalanGeriSarmaHakki <= 0 || zamanTamponu == null || zamanTamponu.BosMu)
+                return;
+
+            Keyboard klavye = Keyboard.current;
+            if (klavye == null || !klavye.rKey.wasPressedThisFrame)
+                return;
+
+            if (sadeceTehlikedeyken && !TehlikedeMi())
+                return;
+
+            kalanGeriSarmaHakki--;
+            geriSariyor = true;
+            sonKayitVar = false;
+
+            float sabitAdim = Mathf.Max(0.005f, Time.fixedDeltaTime);
+            float toplamKare = Mathf.Max(1f, geriSarmaAnimasyonSuresi / sabitAdim);
+            geriSarmaAdimHizi = Mathf.Max(1, Mathf.CeilToInt(zamanTamponu.Sayi / toplamKare));
+
+            YilanRenginiAyarla(geriSarmaRengi);
+        }
+
+        private bool TehlikedeMi()
+        {
+            if (govde.BosMu || doluMatris == null)
+                return false;
+
+            Vector2Int basKare = govde.Bas.Veri.Kare;
+            return TehlikeYonuKontrol(basKare, siradakiYon) || TehlikeYonuKontrol(basKare, mevcutYon);
+        }
+
+        private bool TehlikeYonuKontrol(Vector2Int basKare, Vector2Int yon)
+        {
+            if (yon == Vector2Int.zero)
+                return false;
+
+            for (int adim = 1; adim <= tehlikeMesafesi; adim++)
+            {
+                Vector2Int hedef = basKare + yon * adim;
+                if (DuvarVeyaSinirDisiMi(hedef))
+                    return true;
+
+                bool kuyrukKaresiMi = govde.Uzunluk > 1 && hedef == govde.Kuyruk.Veri.Kare;
+                if (doluMatris[hedef.x, hedef.y] && (kuyrukUcuOldursun || !kuyrukKaresiMi))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void GeriSarmaAdimiUygula()
+        {
+            int cikarilan = 0;
+
+            while (cikarilan < geriSarmaAdimHizi && zamanTamponu.SondanCikar(out ZamanKaydi kayit))
+            {
+                sonUygulananKayit = kayit;
+                sonKayitVar = true;
+                cikarilan++;
+            }
+
+            if (sonKayitVar)
+                AnlikGoruntuyuUygula(in sonUygulananKayit, true);
+
+            if (zamanTamponu.BosMu)
+            {
+                if (sonKayitVar)
+                    AnlikGoruntuyuUygula(in sonUygulananKayit, false);
+
+                geriSariyor = false;
+                YilanOrijinalRengineDon();
+
+                if (hizSayaci > 0f && hizRengiAcik)
+                    YilanRenginiAyarla(HizRengi);
+            }
+        }
+
+        private void AnlikGoruntuyuUygula(in ZamanKaydi kayit, bool geriSarmaTonla)
+        {
+            int baslangic = kayit.Slot * maksGovdeUzunlugu;
+            int hedefUzunluk = Mathf.Clamp(kayit.Uzunluk, 1, maksGovdeUzunlugu);
+
+            for (int x = 0; x < genislik; x++)
+            {
+                for (int y = 0; y < yukseklik; y++)
+                    doluMatris[x, y] = false;
+            }
+
+            while (govde.Uzunluk > hedefUzunluk)
+            {
+                YilanParcasi fazla = govde.KuyruktanSil();
+                if (fazla.Obje != null)
+                    Destroy(fazla.Obje);
+            }
+
+            while (govde.Uzunluk < hedefUzunluk)
+            {
+                Vector2Int yeniKare = kareHavuzu[baslangic + govde.Uzunluk];
+                govde.SonaEkle(ParcaOlustur(yeniKare, ParcaRolu.Govde, "Yilan_Govde"));
+            }
+
+            YilanGovdeZinciri<YilanParcasi>.Bogum dugum = govde.Bas;
+            for (int i = 0; i < hedefUzunluk && dugum != null; i++)
+            {
+                Vector2Int kare = kareHavuzu[baslangic + i];
+                dugum.Veri.Kare = kare;
+
+                if (kare.x >= 0 && kare.x < genislik && kare.y >= 0 && kare.y < yukseklik)
+                    doluMatris[kare.x, kare.y] = true;
+
+                dugum = dugum.Sonraki;
+            }
+
+            mevcutYon = kayit.MevcutYon;
+            siradakiYon = kayit.SiradakiYon;
+            skor = kayit.Skor;
+            hizSayaci = kayit.HizSayaci;
+            portalEfektSayaci = kayit.PortalEfektSayaci;
+            zamanSayaci = kayit.ZamanSayaci;
+
+            GorselleriGuncelle();
+
+            if (geriSarmaTonla)
+                YilanRenginiAyarla(geriSarmaRengi);
+        }
 
         private void AdimAt()
         {
@@ -352,7 +566,6 @@ namespace ChronoSnake.Oyun
 
         private void YilaniTersCevir()
         {
-            // YilanGovdeZinciri icindeki O(n) zaman, O(1) bellek yerinde ters cevirme
             govde.TersCevir();
 
             if (govde.Uzunluk >= 2)
@@ -375,10 +588,6 @@ namespace ChronoSnake.Oyun
 
             Debug.Log("Portal yendi! Yilan ters cevrildi. Yeni yon: " + mevcutYon);
         }
-
-        // =====================================================================
-        // 4. PREFAB, KOSE DONUS, GORSEL VE OLCEK FONKSIYONLARI
-        // =====================================================================
 
         private void BaslangicYilaniniOlustur()
         {
@@ -466,8 +675,6 @@ namespace ChronoSnake.Oyun
                     hedefRol = ParcaRolu.Kuyruk;
                     Vector2Int yon = KomsuYonuGetir(dugum);
                     hedefAci = Mathf.Atan2(yon.y, yon.x) * Mathf.Rad2Deg + kuyrukAciDuzeltmesi;
-
-                    // yon govdeye bakar; -yon kuyrugu govdeden disari dogru kaydirir
                     hedefKonum += new Vector3(-yon.x, -yon.y, 0f) * (kuyrukOfseti * IzgaraYoneticisi.Ornek.kareBoyutu);
                 }
                 else
@@ -476,7 +683,6 @@ namespace ChronoSnake.Oyun
                     if (koseMi && koseGorseliVar)
                     {
                         hedefRol = ParcaRolu.Kose;
-                        // Iki kolun toplami 45/135/-135/-45 derece verir; -45 ile Sag+Yukari=0 derecedir
                         Vector2Int toplam = oncekiYonu + sonrakiYonu;
                         hedefAci = Mathf.Atan2(toplam.y, toplam.x) * Mathf.Rad2Deg - 45f + koseAciDuzeltmesi;
                     }
@@ -545,7 +751,6 @@ namespace ChronoSnake.Oyun
             {
                 Sprite ozelSprite = SpriteGetir(parca.Rol);
 
-                // Prefab kendi sprite'ina sahipse yedek sprite onu ezmez
                 if ((parca.KaynakPrefab == null || sr.sprite == null) && ozelSprite != null)
                 {
                     sr.sprite = ozelSprite;
@@ -580,7 +785,7 @@ namespace ChronoSnake.Oyun
                 }
             }
 
-            if (parca.OrijinalRenkler == null || hizSayaci <= 0f)
+            if (parca.OrijinalRenkler == null || (!geriSariyor && hizSayaci <= 0f))
             {
                 SpriteRenderer[] tumSr = parca.Sprites;
                 parca.OrijinalRenkler = new Color[tumSr.Length];
@@ -794,9 +999,9 @@ namespace ChronoSnake.Oyun
         {
             if (oyunBitti) return;
             oyunBitti = true;
+            geriSariyor = false;
             hizSayaci = 0f;
 
-            // Kayitli en yuksek skoru oku ve gecildiyse guncelle
             enYuksekSkor = PlayerPrefs.GetInt(HighScoreAnahtari, 0);
             if (skor > enYuksekSkor)
             {
@@ -810,7 +1015,6 @@ namespace ChronoSnake.Oyun
                 yeniRekorMu = false;
             }
 
-            // Olunce yilanin tum parcalarini kirmiziya boya
             YilanRenginiAyarla(OlumRengi);
 
             Debug.Log("Oyun bitti! Skor: " + skor + " | En Yuksek Skor: " + enYuksekSkor + " | Tekrar baslamak icin Space'e bas.");

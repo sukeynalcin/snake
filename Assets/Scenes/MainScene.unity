@@ -665,9 +665,13 @@ MonoBehaviour:
   hizliSkorRengi: {r: 0.45, g: 0.95, b: 1, a: 1}
   rekorRengi: {r: 1, g: 0.85, b: 0.25, a: 1}
   panelArkaPlanRengi: {r: 0, g: 0, b: 0, a: 0}
-  yatayKonum: 0.059
-  dikeyKonum: 0.054
-  yaziBoyutu: 22
+  geriSarmaGoster: 1
+  geriSarmaNormalRengi: {r: 0.9, g: 0.9, b: 0.9, a: 1}
+  geriSarmaHazirRengi: {r: 1, g: 0.85, b: 0.25, a: 1}
+  geriSarmaBittiRengi: {r: 0.6, g: 0.6, b: 0.6, a: 1}
+  yatayKonum: 0.07
+  dikeyKonum: 0.043
+  yaziBoyutu: 20
 --- !u!1 &1943773185
 GameObject:
   m_ObjectHideFlags: 0
@@ -753,6 +757,13 @@ MonoBehaviour:
   basRengi: {r: 0.2, g: 0.95, b: 0.45, a: 1}
   govdeRengi: {r: 0.1, g: 0.7, b: 0.3, a: 1}
   kuyrukRengi: {r: 0.05, g: 0.45, b: 0.2, a: 1}
+  geriSarmaAcik: 1
+  geriSarmaHakki: 1
+  geriSarmaSuresi: 3
+  geriSarmaAnimasyonSuresi: 0.45
+  sadeceTehlikedeyken: 1
+  tehlikeMesafesi: 3
+  geriSarmaRengi: {r: 1, g: 0.85, b: 0.3, a: 1}
 --- !u!1 &2080478663
 GameObject:
   m_ObjectHideFlags: 0
