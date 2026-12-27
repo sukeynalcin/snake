@@ -2,9 +2,9 @@ using System;
 
 namespace ChronoSnake.VeriYapilari
 {
-    // Bu sinif "Dairesel Kuyruk" (Ring Queue) veri yapisidir.
-    // Ilk giren ilk cikar (FIFO) mantigiyla calisir.
-    // Hazir Queue<T> kullanmadan kendi dizimizle yazdik.
+    // Dairesel Kuyruk (Ring Queue) - FIFO (Ilk Giren Ilk Cikar).
+    // Ekle: amortize O(1) (buyume aninda O(n)) | Cikar, SiradakiniGor: O(1) | BoyutuBuyut: O(n).
+    // Hazir Queue<T> kullanmadan kendi dizimizle yazildi.
     public class YemKuyrugu<T>
     {
         private T[] dizi;       // Elemanlari tutan temel dizi
@@ -16,13 +16,16 @@ namespace ChronoSnake.VeriYapilari
 
         public YemKuyrugu(int kapasite = 8)
         {
+            if (kapasite <= 0)
+                throw new ArgumentOutOfRangeException(nameof(kapasite), "Kapasite en az 1 olmali.");
+
             dizi = new T[kapasite];
             bas = 0;
             son = 0;
             sayi = 0;
         }
 
-        // Kuyrugun sonuna eleman ekler -> O(1)
+        // Kuyrugun sonuna eleman ekler -> amortize O(1), buyume aninda O(n)
         public void Ekle(T eleman)
         {
             // Dizi tamamen dolduysa boyutunu 2 katina cikar
@@ -39,6 +42,9 @@ namespace ChronoSnake.VeriYapilari
         // Kuyrugun en onundeki elemani cikarir -> O(1)
         public T Cikar()
         {
+            if (sayi == 0)
+                throw new InvalidOperationException("Kuyruk bos.");
+
             T cikan = dizi[bas];
             dizi[bas] = default; // Eski veriyi temizle
 
@@ -51,11 +57,14 @@ namespace ChronoSnake.VeriYapilari
         // Kuyruktaki siradaki elemani silmeden gormek icin (0 = en ondeki) -> O(1)
         public T SiradakiniGor(int sira)
         {
+            if (sira < 0 || sira >= sayi)
+                throw new ArgumentOutOfRangeException(nameof(sira), "Sira 0 ile Sayi - 1 arasinda olmali.");
+
             int indeks = (bas + sira) % dizi.Length;
             return dizi[indeks];
         }
 
-        // Dizi dolarsa 2 kat buyuk yeni dizi acip elemanlari sirayla kopyalar
+        // Dizi dolarsa 2 kat buyuk yeni dizi acip elemanlari sirayla kopyalar -> O(n)
         private void BoyutuBuyut()
         {
             T[] yeniDizi = new T[dizi.Length * 2];

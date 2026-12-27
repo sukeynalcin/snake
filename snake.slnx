@@ -1,4 +1,7 @@
 ﻿<Solution>
-  <Project Path="Assembly-CSharp.csproj" />
+  <Project Path="ChronoSnake.Game.csproj" />
+  <Project Path="ChronoSnake.Collections.csproj" />
+  <Project Path="Tests.csproj" />
   <Project Path="Unity.2D.Welcome.csproj" />
+  <Project Path="PlayModeTests.csproj" />
 </Solution>

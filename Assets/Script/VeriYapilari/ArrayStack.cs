@@ -3,7 +3,8 @@ using System;
 namespace ChronoSnake.VeriYapilari
 {
     // Sabit kapasiteli dizi tabanli yigin (LIFO - Son Giren Ilk Cikar).
-    // Tum islemler O(1) zaman ve Zero-GC (oyun ici ek bellek ayirmadan) calisir.
+    // Ekle, Cikar, TepeyeBak: O(1) | Temizle: O(Sayi).
+    // Sabit kapasite, oyun ici Zero-GC (ek bellek ayirmadan) calisir.
     public sealed class ArrayStack<T>
     {
         private readonly T[] dizi;

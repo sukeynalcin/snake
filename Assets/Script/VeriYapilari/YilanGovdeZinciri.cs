@@ -2,6 +2,9 @@ using System;
 
 namespace ChronoSnake.VeriYapilari
 {
+    // Cift yonlu bagli liste (Doubly Linked List) + dahili dugum havuzu (freelist).
+    // BasaEkle, SonaEkle, KuyruktanSil: O(1) | TersCevir, Temizle: O(Uzunluk).
+    // KuyruktanSil veya Temizle ile cikan dugumler yeniden kullanilarak oyun ici Zero-GC saglanir.
     public sealed class YilanGovdeZinciri<T>
     {
         public sealed class Bogum
@@ -22,9 +25,12 @@ namespace ChronoSnake.VeriYapilari
 
         public bool BosMu => Uzunluk == 0;
 
+        // Cikarilan dugumlerin yeniden kullanimi icin tek yonlu serbest liste basi
+        private Bogum havuzBasi;
+
         public void BasaEkle(T veri)
         {
-            var yeni = new Bogum(veri);
+            Bogum yeni = BogumAl(veri);
 
             if (Bas == null)
             {
@@ -42,7 +48,7 @@ namespace ChronoSnake.VeriYapilari
 
         public void SonaEkle(T veri)
         {
-            var yeni = new Bogum(veri);
+            Bogum yeni = BogumAl(veri);
 
             if (Kuyruk == null)
             {
@@ -63,7 +69,8 @@ namespace ChronoSnake.VeriYapilari
             if (Kuyruk == null)
                 throw new InvalidOperationException("Zincir bos, KuyruktanSil yapilamaz.");
 
-            T silinen = Kuyruk.Veri;
+            Bogum silinecek = Kuyruk;
+            T silinen = silinecek.Veri;
 
             if (Bas == Kuyruk)
             {
@@ -71,11 +78,12 @@ namespace ChronoSnake.VeriYapilari
             }
             else
             {
-                Kuyruk = Kuyruk.Onceki;
+                Kuyruk = silinecek.Onceki;
                 Kuyruk.Sonraki = null;
             }
 
             Uzunluk--;
+            HavuzaBirak(silinecek);
             return silinen;
         }
 
@@ -102,9 +110,40 @@ namespace ChronoSnake.VeriYapilari
 
         public void Temizle()
         {
+            Bogum suAnki = Bas;
+            while (suAnki != null)
+            {
+                Bogum sonraki = suAnki.Sonraki;
+                HavuzaBirak(suAnki);
+                suAnki = sonraki;
+            }
+
             Bas = null;
             Kuyruk = null;
             Uzunluk = 0;
+        }
+
+        private Bogum BogumAl(T veri)
+        {
+            if (havuzBasi != null)
+            {
+                Bogum bogum = havuzBasi;
+                havuzBasi = bogum.Sonraki;
+                bogum.Veri = veri;
+                bogum.Onceki = null;
+                bogum.Sonraki = null;
+                return bogum;
+            }
+
+            return new Bogum(veri);
+        }
+
+        private void HavuzaBirak(Bogum bogum)
+        {
+            bogum.Veri = default;
+            bogum.Onceki = null;
+            bogum.Sonraki = havuzBasi;
+            havuzBasi = bogum;
         }
     }
 }

@@ -983,11 +983,18 @@ namespace ChronoSnake.Oyun
                     parca.BirimOlcek = parca.IlkPrefabOlcegi;
                 }
             }
-
-            if (parca.OrijinalRenkler == null || (!geriSariyor && hizSayaci <= 0f && !camurdaMi))
+SpriteRenderer[] tumSr = parca.Sprites;
+            if (parca.OrijinalRenkler == null || parca.OrijinalRenkler.Length != tumSr.Length)
             {
-                SpriteRenderer[] tumSr = parca.Sprites;
                 parca.OrijinalRenkler = new Color[tumSr.Length];
+                for (int i = 0; i < tumSr.Length; i++)
+                {
+                    if (tumSr[i] != null)
+                        parca.OrijinalRenkler[i] = tumSr[i].color;
+                }
+            }
+            else if (!geriSariyor && hizSayaci <= 0f && !camurdaMi)
+            {
                 for (int i = 0; i < tumSr.Length; i++)
                 {
                     if (tumSr[i] != null)

@@ -16,30 +16,49 @@ namespace ChronoSnake.VeriYapilari
     }
 
     // Min-Heap (En Kucuk Yigin) veri yapisi.
-    // Hazir PriorityQueue kullanmadan kendi dizimizle yazdik.
-    // Kural: Her ust eleman (ebeveyn), altindaki cocuklardan daha kucuktur.
-    // Bu yuzden suresi en erken dolacak eleman hep dizi[0]'da (en tepede) durur.
+    // Hazir PriorityQueue kullanmadan kendi dizimizle yazildi.
+    // Ekle: amortize O(log n) (buyume aninda O(n)) | EnKucugeBak: O(1)
+    // EnKucuguCikar: O(log n) | BoyutuBuyut: O(n).
+    // Esit oncelikte ilk eklenen once cikar (FIFO ikincil anahtar).
     public class SureliYemYigini<T>
     {
-        private YiginElemani<T>[] dizi;
+        // Dis API'yi bozmadan gelis sirasini (Sira) iceride saklar
+        private struct Dugum
+        {
+            public YiginElemani<T> Eleman;
+            public long Sira;
+
+            public Dugum(T veri, float oncelik, long sira)
+            {
+                Eleman = new YiginElemani<T>(veri, oncelik);
+                Sira = sira;
+            }
+        }
+
+        private Dugum[] dizi;
         private int sayi;
+        private long sonrakiSira;
 
         public int Sayi => sayi;
         public bool BosMu => sayi == 0;
 
         public SureliYemYigini(int kapasite = 8)
         {
-            dizi = new YiginElemani<T>[kapasite];
+            if (kapasite <= 0)
+                throw new ArgumentOutOfRangeException(nameof(kapasite), "Kapasite en az 1 olmali.");
+
+            dizi = new Dugum[kapasite];
             sayi = 0;
+            sonrakiSira = 0;
         }
 
-        // Yeni eleman ekler ve kucukse yukari tasir -> O(log n)
+        // Yeni eleman ekler ve kucukse yukari tasir -> amortize O(log n), buyume aninda O(n)
         public void Ekle(T veri, float oncelik)
         {
             if (sayi == dizi.Length)
                 BoyutuBuyut();
 
-            dizi[sayi] = new YiginElemani<T>(veri, oncelik);
+            dizi[sayi] = new Dugum(veri, oncelik, sonrakiSira++);
             YukariTasi(sayi);
             sayi++;
         }
@@ -47,13 +66,19 @@ namespace ChronoSnake.VeriYapilari
         // En tepedeki (en erken bitecek) elemana silmeden bakar -> O(1)
         public YiginElemani<T> EnKucugeBak()
         {
-            return dizi[0];
+            if (sayi == 0)
+                throw new InvalidOperationException("Yigin bos.");
+
+            return dizi[0].Eleman;
         }
 
         // En tepedeki elemani cikarir ve agaci yeniden duzenler -> O(log n)
         public YiginElemani<T> EnKucuguCikar()
         {
-            YiginElemani<T> enKucuk = dizi[0];
+            if (sayi == 0)
+                throw new InvalidOperationException("Yigin bos.");
+
+            YiginElemani<T> enKucuk = dizi[0].Eleman;
             sayi--;
 
             // En sondaki elemani tepeye alip asagi dogru dogru yerine indir
@@ -66,6 +91,17 @@ namespace ChronoSnake.VeriYapilari
             return enKucuk;
         }
 
+        private static bool DahaKucukMu(in Dugum a, in Dugum b)
+        {
+            if (a.Eleman.Oncelik < b.Eleman.Oncelik)
+                return true;
+            if (a.Eleman.Oncelik > b.Eleman.Oncelik)
+                return false;
+
+            // Esit oncelikte daha once eklenen kazanir
+            return a.Sira < b.Sira;
+        }
+
         // Eklenen eleman ustundekinden (ebeveynden) kucukse yer degistirip yukari cikar
         private void YukariTasi(int indeks)
         {
@@ -73,7 +109,7 @@ namespace ChronoSnake.VeriYapilari
             {
                 int ebeveyn = (indeks - 1) / 2;
 
-                if (dizi[indeks].Oncelik < dizi[ebeveyn].Oncelik)
+                if (DahaKucukMu(in dizi[indeks], in dizi[ebeveyn]))
                 {
                     YerDegistir(indeks, ebeveyn);
                     indeks = ebeveyn;
@@ -94,10 +130,10 @@ namespace ChronoSnake.VeriYapilari
                 int sagCocuk = 2 * indeks + 2;
                 int enKucuk = indeks;
 
-                if (solCocuk < sayi && dizi[solCocuk].Oncelik < dizi[enKucuk].Oncelik)
+                if (solCocuk < sayi && DahaKucukMu(in dizi[solCocuk], in dizi[enKucuk]))
                     enKucuk = solCocuk;
 
-                if (sagCocuk < sayi && dizi[sagCocuk].Oncelik < dizi[enKucuk].Oncelik)
+                if (sagCocuk < sayi && DahaKucukMu(in dizi[sagCocuk], in dizi[enKucuk]))
                     enKucuk = sagCocuk;
 
                 if (enKucuk == indeks)
@@ -110,15 +146,15 @@ namespace ChronoSnake.VeriYapilari
 
         private void YerDegistir(int a, int b)
         {
-            YiginElemani<T> gecici = dizi[a];
+            Dugum gecici = dizi[a];
             dizi[a] = dizi[b];
             dizi[b] = gecici;
         }
 
-        // Dizi dolarsa boyutunu 2 katina cikarir
+        // Dizi dolarsa boyutunu 2 katina cikarir -> O(n)
         private void BoyutuBuyut()
         {
-            YiginElemani<T>[] yeniDizi = new YiginElemani<T>[dizi.Length * 2];
+            Dugum[] yeniDizi = new Dugum[dizi.Length * 2];
             for (int i = 0; i < sayi; i++)
                 yeniDizi[i] = dizi[i];
 
