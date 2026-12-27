@@ -193,7 +193,7 @@ namespace ChronoSnake.Oyun
 
             float genislik = Mathf.Min(Screen.width - 24f, bilgiStili.CalcSize(bilgiIcerigi).x + 28f);
             float yukseklik = Mathf.Max(34f, bilgiStili.fontSize * 1.65f);
-            Rect kutu = new Rect((Screen.width - genislik) * 0.5f, Screen.height - yukseklik - 14f, genislik, yukseklik);
+           Rect kutu = new Rect((Screen.width - genislik) * 0.5f, Screen.height - yukseklik - 40f, genislik, yukseklik);
 
             Color eskiRenk = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.65f);
